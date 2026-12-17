@@ -13,11 +13,9 @@ def test_second_run_does_not_overwrite_the_first(tmp_path, convert):
     assert first["a_converted.png"].read_bytes() == content
 
 
-def test_same_names_converted_at_once_give_separate_files(tmp_path):
-    from core.converter import ConvertTask
+def test_same_names_converted_at_once_give_separate_files(tmp_path, out):
+    from core.tasks import ConvertTask
 
-    out = tmp_path / "out"
-    out.mkdir()
     tasks = []
     for index in range(12):
         folder = tmp_path / str(index)

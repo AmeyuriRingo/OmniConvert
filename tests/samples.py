@@ -12,9 +12,11 @@ import pymupdf
 from docx import Document
 from PIL import Image
 
-IMAGES = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tiff"]
+IMAGES = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tiff", "tif"]
 VIDEOS = ["mp4", "mkv", "avi", "mov", "webm"]
 AUDIOS = ["mp3", "wav", "flac", "aac", "ogg"]
+NAMES = ([f"image.{e}" for e in IMAGES] + [f"video.{e}" for e in VIDEOS] + [f"audio.{e}" for e in AUDIOS]
+         + ["doc.pdf", "doc.docx", "doc.txt", "doc.md", "doc.html", "table.csv", "table.xlsx"])
 
 
 def ffmpeg(*args):

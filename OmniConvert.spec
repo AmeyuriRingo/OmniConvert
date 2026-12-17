@@ -1,12 +1,22 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-from PyInstaller.utils.hooks import collect_data_files
+import os
+import sys
+
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+
+sys.path.insert(0, os.path.join(SPECPATH, 'scripts'))
+import fetch_model
+
+model = fetch_model.download()  # скачивается один раз, дальше берётся из папки models
 
 a = Analysis(
     ['src/main.py'],
     pathex=[],
     binaries=[],
-    datas=collect_data_files('pypandoc'),  # pandoc.exe
+    datas=collect_data_files('pypandoc')  # pandoc.exe
+          + copy_metadata('pymatting')  # без них не загружается удаление фона
+          + [(str(model), 'models')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

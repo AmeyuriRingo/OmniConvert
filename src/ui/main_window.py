@@ -1,220 +1,21 @@
 import os
-from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
-                               QLabel, QListWidget, QPushButton, QFileDialog, QFrame, 
-                               QAbstractItemView, QListWidgetItem, QComboBox, QCheckBox, QApplication)
-from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFontMetrics
-from PySide6.QtWidgets import QSizePolicy
-from core import formats
-from core.converter import ConvertTask
+import subprocess
+from contextlib import contextmanager
 
-class ElidedLabel(QLabel):
-    def __init__(self, text=""):
-        super().__init__(text)
-        self._full_text = text
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
-    def sizeHint(self):
-        metrics = QFontMetrics(self.font())
-        size = metrics.size(Qt.TextFlag.TextSingleLine, "...")
-        size.setHeight(super().sizeHint().height())
-        return size
-
-    def minimumSizeHint(self):
-        return self.sizeHint()
-
-    def setText(self, text):
-        self._full_text = text
-        self._update_elision()
-
-    def resizeEvent(self, event):
-        self._update_elision()
-        super().resizeEvent(event)
-        
-    def _update_elision(self):
-        metrics = QFontMetrics(self.font())
-        elided = metrics.elidedText(self._full_text, Qt.TextElideMode.ElideMiddle, self.width())
-        super().setText(elided)
-
-class DropZone(QFrame):
-    def __init__(self, main_window):
-        super().__init__()
-        self.main_window = main_window
-        self.setAcceptDrops(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setStyleSheet("""
-            QFrame { border: 2px dashed #5c5c5c; border-radius: 12px; background-color: #252526; }
-            QFrame:hover { border: 2px dashed #0078d4; background-color: #2d2d30; }
-            QLabel { color: #a0a0a0; font-size: 18px; font-weight: bold; background: transparent; }
-        """)
-        layout = QVBoxLayout(self)
-        self.label = QLabel("Перетащите файлы сюда\nили нажмите для выбора")
-        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.label)
-
-    def dragEnterEvent(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
-            self.setStyleSheet("""
-                QFrame { border: 2px dashed #0078d4; border-radius: 12px; background-color: #333337; }
-                QLabel { color: #ffffff; font-size: 18px; font-weight: bold; background: transparent; }
-            """)
-            event.accept()
-        else:
-            event.ignore()
-
-    def dragLeaveEvent(self, event):
-        self.setStyleSheet("""
-            QFrame { border: 2px dashed #5c5c5c; border-radius: 12px; background-color: #252526; }
-            QFrame:hover { border: 2px dashed #0078d4; background-color: #2d2d30; }
-            QLabel { color: #a0a0a0; font-size: 18px; font-weight: bold; background: transparent; }
-        """)
-
-    def dropEvent(self, event: QDropEvent):
-        self.dragLeaveEvent(event)
-        urls = event.mimeData().urls()
-        files = [url.toLocalFile() for url in urls]
-        self.main_window.add_files(files)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.main_window.browse_files()
-
-class FileItemWidget(QWidget):
-    def __init__(self, file_path, parent=None):
-        super().__init__(parent)
-        self.file_path = file_path
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(15, 10, 15, 10)
-        layout.setSpacing(15)
-        
-        font_style = "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
-        
-        name = os.path.basename(file_path)
-        self.lbl_name = ElidedLabel(name)
-        self.lbl_name.setToolTip(name)
-        self.lbl_name.setStyleSheet(f"background: transparent; color: #ffffff; font-size: 14px; font-weight: bold; {font_style}")
-        
-        try:
-            size_mb = os.path.getsize(file_path) / (1024 * 1024)
-            size_str = f"{size_mb:.1f} MB"
-        except:
-            size_str = "Unknown"
-            
-        self.lbl_size = QLabel(size_str)
-        self.lbl_size.setFixedWidth(80)
-        self.lbl_size.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.lbl_size.setStyleSheet(f"background: transparent; color: #aaaaaa; font-size: 13px; {font_style}")
-        
-        arrow = QLabel("→")
-        arrow.setFixedWidth(20)
-        arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        arrow.setStyleSheet(f"background: transparent; color: #666666; font-size: 16px; font-weight: bold; {font_style}")
-        
-        self.combo_format = QComboBox()
-        self.combo_format.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        
-        from PySide6.QtWidgets import QListView
-        view = QListView()
-        view.setMinimumWidth(100)
-        self.combo_format.setView(view)
-        
-        for title, group in formats.target_groups(file_path):
-            if self.combo_format.count():
-                self.combo_format.insertSeparator(self.combo_format.count())
-            self.combo_format.addItem(f"-- {title} --")
-            self.combo_format.model().item(self.combo_format.count() - 1).setEnabled(False)
-            self.combo_format.addItems(group)
-        if self.combo_format.count():
-            self.combo_format.setCurrentText(formats.default_target(file_path))
-        else:
-            self.combo_format.addItem(formats.extension(file_path)[1:].upper())
-            
-        self.combo_format.setStyleSheet(f"""
-            QComboBox {{ 
-                background-color: #333333; 
-                color: #ffffff; 
-                border: 1px solid #555555; 
-                border-radius: 6px; 
-                padding: 4px 10px; 
-                min-height: 22px;
-                font-size: 13px; 
-                font-weight: 600; 
-                {font_style} 
-            }}
-            QComboBox:hover {{
-                background-color: #3e3e42;
-                border: 1px solid #777777;
-            }}
-            QComboBox:on {{
-                background-color: #444444;
-                border-radius: 6px;
-            }}
-            QComboBox::drop-down {{ 
-                border: none; 
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: #2b2b2b;
-                color: #ffffff;
-                border: 1px solid #555555;
-                border-radius: 4px;
-                selection-background-color: #0078d4;
-                selection-color: #ffffff;
-                outline: none;
-                padding: 4px;
-            }}
-            QComboBox QAbstractItemView::item {{
-                min-height: 28px;
-                border-radius: 4px;
-            }}
-            QComboBox QAbstractItemView::item:hover {{
-                background-color: #3e3e42;
-            }}
-            QComboBox QAbstractItemView::item:disabled {{
-                color: #888888;
-                font-size: 11px;
-                text-align: center;
-            }}
-        """)
-        
-        self.lbl_status = QLabel("Готов")
-        self.lbl_status.setFixedWidth(130)
-        self.lbl_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.lbl_status.setStyleSheet(f"background: transparent; color: #aaaaaa; font-size: 13px; font-weight: bold; {font_style}")
-        
-        self.lbl_error = QLabel()
-        self.lbl_error.setWordWrap(True)
-        self.lbl_error.setStyleSheet(f"background: transparent; color: #F44336; font-size: 12px; {font_style}")
-        self.lbl_error.hide()
-        
-        name_layout = QVBoxLayout()
-        name_layout.setSpacing(2)
-        name_layout.addWidget(self.lbl_name)
-        name_layout.addWidget(self.lbl_error)
-        
-        layout.addLayout(name_layout, stretch=1)
-        layout.addWidget(self.lbl_size)
-        layout.addWidget(arrow)
-        layout.addWidget(self.combo_format)
-        layout.addWidget(self.lbl_status)
-
-    def set_status(self, text, color="#aaaaaa"):
-        self.lbl_status.setText(text)
-        font_style = "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
-        self.lbl_status.setStyleSheet(f"background: transparent; color: {color}; font-size: 13px; font-weight: bold; {font_style}")
-
-    def set_error(self, reason):
-        """Показывает причину ошибки под именем файла, пустая строка её убирает."""
-        self.lbl_error.setText(reason)
-        self.lbl_error.setVisible(bool(reason))
-
-    def reset(self):
-        self.set_status("Готов")
-        self.set_error("")
-
-    def set_progress(self, percent):
-        self.set_status(f"Обработка... {percent}%", "#0078d4")
+from core import catalog, shell
+from core.archive import make_zip
+from core.documents import merge_pdfs
+from core.images import COMPRESSION
+from core.job import Job, friendly_error
+from core.tasks import ConvertTask, Status, Task, TaskQueue
+from ui import styles
+from ui.bars import EMPTY_TEXT, ActionBar, StatusBar
+from ui.drop_zone import DropZone
+from ui.file_list import FileList
+from ui.format_bar import FormatBar
+from ui.sidebar import Sidebar
 
 
 class MainWindow(QMainWindow):
@@ -222,546 +23,278 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("OmniConvert")
         self.resize(1000, 650)
-        self.setStyleSheet("background-color: #1e1e1e; font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;")
-        
-        self.threadpool = QThreadPool()
+        self.setStyleSheet(styles.WINDOW)
+
+        self.queue = TaskQueue()
+        self.queue.progress.connect(self._on_progress)
+        self.queue.ended.connect(self._on_ended)
         self.output_dir = None
-        self.running = 0
-        self.succeeded = 0
-        self.failed = 0
-        self.converted_files = []
-        
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        
-        # --- Боковая панель ---
-        self.sidebar = QWidget()
-        self.sidebar.setFixedWidth(220)
-        self.sidebar.setStyleSheet("background-color: #181818; border-right: 1px solid #2d2d2d;")
+        self._handlers = {}       # задача -> что сделать, когда она закончится
+        self._rows_by_task = {}
+        self._totals = {}
+        self._converted = {}      # строка -> созданные файлы
+        self._postponed = False   # кнопки обновятся один раз в конце массового изменения
+
+        self.sidebar = Sidebar()
         self.sidebar.hide()
-        
-        sidebar_layout = QVBoxLayout(self.sidebar)
-        sidebar_layout.setContentsMargins(10, 20, 10, 20)
-        
-        lbl_logo = QLabel("🔄 OmniConvert")
-        lbl_logo.setStyleSheet("font-size: 20px; font-weight: bold; color: #fff; padding-bottom: 20px; border: none;")
-        sidebar_layout.addWidget(lbl_logo)
-        
-        from PySide6.QtWidgets import QButtonGroup
-        self.category_group = QButtonGroup(self)
-        self.sidebar_buttons = {}
-        
-        categories = [
-            ("📁 Все файлы", "all"), 
-            ("🖼️ Изображения", "image"), 
-            ("🎬 Видео", "video"), 
-            ("🎵 Аудио", "audio"), 
-            ("📄 Документы", "doc"),
-            ("📊 Таблицы", "table")
-        ]
-        
-        for text, cat_id in categories:
-            btn = QPushButton(text)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setCheckable(True)
-            self.category_group.addButton(btn)
-            
-            if cat_id == "all":
-                btn.setChecked(True)
-                
-            btn.setStyleSheet("""
-                QPushButton { text-align: left; padding: 12px 15px; background: transparent; border: none; font-size: 15px; color: #cccccc; border-radius: 8px; }
-                QPushButton:hover { background-color: #2b2b2b; color: #ffffff; }
-                QPushButton:checked { background-color: #333337; color: #ffffff; font-weight: bold; }
-            """)
-            btn.clicked.connect(lambda checked=False, cid=cat_id: self.filter_list(cid))
-            sidebar_layout.addWidget(btn)
-            self.sidebar_buttons[cat_id] = btn
-            
-        sidebar_layout.addStretch()
-        
-        self.btn_install_ctx = QPushButton("В меню 'Отправить'")
-        self.btn_install_ctx.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_install_ctx.setStyleSheet("""
-            QPushButton { text-align: left; padding: 12px 15px; background: transparent; border: 1px solid #333333; font-size: 14px; color: #aaaaaa; border-radius: 8px; }
-            QPushButton:hover { background-color: #2b2b2b; color: #ffffff; border: 1px solid #555555;}
-        """)
-        self.btn_install_ctx.clicked.connect(self.install_context_menu)
-        sidebar_layout.addWidget(self.btn_install_ctx)
-        
-        main_layout.addWidget(self.sidebar)
-        
-        # --- Контентная часть ---
-        content_area = QWidget()
-        content_layout = QVBoxLayout(content_area)
+        self.drop_zone = DropZone()
+        self.formats = FormatBar()
+        self.formats.hide()
+        self.files = FileList()
+        self.status = StatusBar()
+        self.actions = ActionBar()
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(30, 30, 30, 30)
         content_layout.setSpacing(15)
-        
-        self.drop_zone = DropZone(self)
-        self.drop_zone.setMinimumHeight(150)
-        content_layout.addWidget(self.drop_zone)
-        
-        # --- Панель массовых действий ---
-        self.mass_action_widget = QWidget()
-        mass_layout = QHBoxLayout(self.mass_action_widget)
-        mass_layout.setContentsMargins(5, 5, 5, 5)
-        
-        lbl_mass = QLabel("Применить ко всем:")
-        lbl_mass.setStyleSheet("color: #cccccc; font-size: 14px;")
-        
-        self.combo_mass = QComboBox()
-        self.combo_mass.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.combo_mass.setStyleSheet("""
-            QComboBox { background-color: #333333; color: #ffffff; border: 1px solid #555555; border-radius: 6px; padding: 4px 10px; min-height: 22px; font-size: 13px; font-weight: bold; }
-            QComboBox::drop-down { border: none; }
-        """)
-        self.combo_mass.activated.connect(self.apply_mass_format)
-        
-        self.btn_merge_pdf = QPushButton("Склеить в один PDF")
-        self.btn_merge_pdf.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_merge_pdf.hide()
-        self.btn_merge_pdf.clicked.connect(self.merge_pdfs)
-        self.btn_merge_pdf.setStyleSheet("""
-            QPushButton { background-color: #333333; border: 1px solid #555555; color: #ffffff; border-radius: 6px; padding: 4px 15px; min-height: 22px; font-size: 13px; font-weight: bold; }
-            QPushButton:hover { background-color: #3e3e42; border: 1px solid #777777; }
-            QPushButton:pressed { background-color: #2b2b2b; }
-        """)
-        
-        mass_layout.addWidget(lbl_mass)
-        mass_layout.addWidget(self.combo_mass)
-        mass_layout.addSpacing(15)
-        mass_layout.addWidget(self.btn_merge_pdf)
-        mass_layout.addStretch()
-        
-        content_layout.addWidget(self.mass_action_widget)
-        self.mass_action_widget.hide()
-        
-        self.file_list = QListWidget()
-        self.file_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.file_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.file_list.setStyleSheet("""
-            QListWidget { 
-                background-color: #202020; 
-                border: 1px solid #333333; 
-                border-radius: 10px; 
-                outline: none; 
-                padding: 4px;
-            }
-            QListWidget::item { 
-                border-bottom: 1px solid #2d2d2d; 
-                border-radius: 6px;
-                padding: 2px;
-            }
-            QListWidget::item:hover { 
-                background-color: #2d2d30; 
-            }
-        """)
-        content_layout.addWidget(self.file_list)
-        
-        # --- Нижняя панель ---
-        self.lbl_status_global = QLabel("Добавьте файлы или медиа для начала.")
-        self.lbl_status_global.setStyleSheet("color: #888888; font-size: 14px;")
-        status_layout = QHBoxLayout()
-        status_layout.addWidget(self.lbl_status_global, stretch=1)
-        content_layout.addLayout(status_layout)
-        
-        bottom_layout = QHBoxLayout()
-        
-        self.btn_output = QPushButton("📂 Сохранять рядом с оригиналом")
-        self.btn_output.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_output.clicked.connect(self.select_output_folder)
-        self.btn_output.setFixedHeight(45)
-        self.btn_output.setStyleSheet("""
-            QPushButton { background: transparent; color: #cccccc; border: 1px solid #555555; border-radius: 6px; padding: 0 15px; font-size: 14px; text-align: left;}
-            QPushButton:hover { background-color: #333333; color: #ffffff;}
-        """)
-        
-        self.cb_optimize = QCheckBox(" Сжать файлы")
-        self.cb_optimize.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.cb_optimize.setStyleSheet("QCheckBox { color: #cccccc; font-size: 14px; } QCheckBox::indicator { width: 18px; height: 18px; }")
-        
-        self.cb_remove_bg = QCheckBox(" Удалить фон")
-        self.cb_remove_bg.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.cb_remove_bg.setStyleSheet("QCheckBox { color: #cccccc; font-size: 14px; } QCheckBox::indicator { width: 18px; height: 18px; }")
-        self.cb_remove_bg.stateChanged.connect(self.on_remove_bg_changed)
-        
-        self.cb_zip = QCheckBox(" В ZIP-архив")
-        self.cb_zip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.cb_zip.setStyleSheet("QCheckBox { color: #cccccc; font-size: 14px; } QCheckBox::indicator { width: 18px; height: 18px; }")
-        
-        self.btn_clear = QPushButton("Очистить список")
-        self.btn_clear.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_clear.clicked.connect(self.clear_list)
-        self.btn_clear.setFixedSize(150, 45)
-        self.btn_clear.setStyleSheet("""
-            QPushButton { background-color: transparent; border: 1px solid #555555; color: #cccccc; border-radius: 6px; font-size: 15px; font-weight: bold; }
-            QPushButton:hover { background-color: #333333; }
-        """)
-        
-        self.btn_open_folder = QPushButton("📂 Открыть папку")
-        self.btn_open_folder.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_open_folder.setFixedSize(160, 34)
-        self.btn_open_folder.hide()
-        self.btn_open_folder.clicked.connect(self.open_output_folder)
-        self.btn_open_folder.setStyleSheet("""
-            QPushButton { background-color: #28a745; color: white; border: none; border-radius: 6px; font-weight: bold; font-size: 15px; }
-            QPushButton:hover { background-color: #2ebd4e; }
-        """)
-        
-        status_layout.addWidget(self.btn_open_folder)
-        
-        self.btn_convert = QPushButton("Конвертировать")
-        self.btn_convert.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_convert.setFixedSize(160, 45)
-        self.btn_convert.clicked.connect(self.start_conversion)
-        self.btn_convert.setStyleSheet("""
-            QPushButton { background-color: #0078d4; color: #ffffff; border: none; border-radius: 6px; font-weight: bold; font-size: 15px; }
-            QPushButton:hover { background-color: #1084d8; }
-            QPushButton:disabled { background-color: #444444; color: #888888; }
-        """)
-        
-        bottom_layout.addWidget(self.btn_output)
-        bottom_layout.addSpacing(15)
-        bottom_layout.addWidget(self.cb_optimize)
-        bottom_layout.addSpacing(10)
-        bottom_layout.addWidget(self.cb_remove_bg)
-        bottom_layout.addSpacing(10)
-        bottom_layout.addWidget(self.cb_zip)
-        bottom_layout.addStretch()
-        bottom_layout.addWidget(self.btn_clear)
-        bottom_layout.addSpacing(10)
-        bottom_layout.addWidget(self.btn_convert)
-        content_layout.addLayout(bottom_layout)
-        
-        main_layout.addWidget(content_area)
+        for widget in (self.drop_zone, self.formats, self.files, self.status, self.actions):
+            content_layout.addWidget(widget)
+        central = QWidget()
+        layout = QHBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.sidebar)
+        layout.addWidget(content)
+        self.setCentralWidget(central)
 
-    def install_context_menu(self):
-        import sys
-        import os
-        import subprocess
-        from PySide6.QtWidgets import QMessageBox
-        
-        sendto_dir = os.path.join(os.environ['APPDATA'], 'Microsoft', 'Windows', 'SendTo')
-        shortcut_path = os.path.join(sendto_dir, 'OmniConvert.lnk')
-        
-        target = sys.executable if getattr(sys, 'frozen', False) else sys.executable
-        args = "" if getattr(sys, 'frozen', False) else f'"{os.path.abspath(sys.argv[0])}"'
-        
-        vbs = f'''
-Set oWS = WScript.CreateObject("WScript.Shell")
-sLinkFile = "{shortcut_path}"
-Set oLink = oWS.CreateShortcut(sLinkFile)
-oLink.TargetPath = "{target}"
-oLink.Arguments = "{args}"
-oLink.Save
-'''
-        vbs_path = os.path.join(os.environ['TEMP'], 'create_shortcut.vbs')
-        try:
-            with open(vbs_path, 'w', encoding='utf-8') as f:
-                f.write(vbs)
-            subprocess.run(['cscript.exe', '//Nologo', vbs_path], creationflags=subprocess.CREATE_NO_WINDOW)
-            if os.path.exists(vbs_path): os.remove(vbs_path)
-            QMessageBox.information(self, "Успех", "OmniConvert успешно добавлен в меню Windows!\nТеперь вы можете выделить файлы, нажать правую кнопку мыши -> Отправить -> OmniConvert.")
-        except Exception as e:
-            QMessageBox.critical(self, "Ошибка", f"Не удалось добавить в меню 'Отправить':\n{e}")
+        self.drop_zone.dropped.connect(self.add_files)
+        self.drop_zone.clicked.connect(self.browse_files)
+        self.sidebar.category_chosen.connect(self._show_category)
+        self.sidebar.send_to.clicked.connect(self.add_to_send_to)
+        self.formats.format_chosen.connect(self.apply_format_to_all)
+        self.formats.merge.clicked.connect(self.merge_pdfs)
+        self.files.format_changed.connect(self._on_format_changed)
+        self.status.cancel.clicked.connect(self.cancel)
+        self.status.open_folder.clicked.connect(self.open_output_folder)
+        self.actions.output.clicked.connect(self.select_output_folder)
+        self.actions.remove_bg.toggled.connect(self._on_remove_bg_changed)
+        self.actions.clear.clicked.connect(self.clear_list)
+        self.actions.convert.clicked.connect(self.start_conversion)
+        self._update()
 
-    def select_output_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Выберите папку для сохранения")
-        if folder:
-            self.output_dir = folder
-            folder_name = os.path.basename(folder)
-            if not folder_name: folder_name = folder
-            self.btn_output.setText(f"📂 Сохранять в: {folder_name}")
-
-    def add_files(self, paths):
-        known = {widget.file_path for widget in self.rows()}
-        for f in self.expand_folders(paths):
-            if f in known:
-                continue
-            known.add(f)
-            list_item = QListWidgetItem(self.file_list)
-            widget = FileItemWidget(f)
-            widget.combo_format.currentTextChanged.connect(lambda _, w=widget: self.on_format_changed(w))
-            list_item.setSizeHint(widget.sizeHint())
-            self.file_list.addItem(list_item)
-            self.file_list.setItemWidget(list_item, widget)
-        
-        count = self.file_list.count()
-        self.lbl_status_global.setText(f"Файлов в очереди: {count}")
-        self.update_sidebar_categories()
-        
-        if self.cb_remove_bg.isChecked():
-            self.on_remove_bg_changed(Qt.CheckState.Checked.value)
-        
-        self.update_buttons()
-
-    @staticmethod
-    def expand_folders(paths):
-        """Вместо папки возвращает поддерживаемые файлы из неё и всех вложенных папок."""
-        for path in paths:
-            if not os.path.isdir(path):
-                yield os.path.normpath(path)
-                continue
-            for folder, _, names in os.walk(path):
-                for name in sorted(names):
-                    if formats.category(name):
-                        yield os.path.normpath(os.path.join(folder, name))
-
-    def rows(self):
-        return [self.file_list.itemWidget(self.file_list.item(i)) for i in range(self.file_list.count())]
-
-    def show_error(self, widget, reason):
-        widget.set_error(reason)
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
-            if self.file_list.itemWidget(item) is widget:
-                item.setSizeHint(widget.sizeHint())
-
-    def on_format_changed(self, widget):
-        if "Обработка" not in widget.lbl_status.text():
-            widget.reset()
-            self.show_error(widget, "")
-            self.update_buttons()
-
-    def update_buttons(self):
-        """«Конвертировать» видна, пока есть что конвертировать, «Открыть папку», когда есть результат."""
-        waiting = any(widget.lbl_status.text() != "Успешно" for widget in self.rows())
-        finished = self.file_list.count() > 0 and not waiting
-        self.btn_convert.setVisible(not finished)
-        self.btn_convert.setEnabled(self.running == 0)
-        self.btn_convert.setText("В процессе..." if self.running else "Конвертировать")
-        self.btn_open_folder.setVisible(self.running == 0 and (finished or self.succeeded > 0))
-
-    def clear_list(self):
-        self.file_list.clear()
-        self.update_sidebar_categories()
-        self.lbl_status_global.setText("Добавьте файлы или медиа для начала.")
-        self.succeeded = self.failed = 0
-        self.update_buttons()
-
-    def update_sidebar_categories(self):
-        if self.file_list.count() == 0:
-            self.sidebar.hide()
-            self.mass_action_widget.hide()
-            return
-            
-        self.sidebar.show()
-        
-        present_categories = {"all"} | {formats.category(widget.file_path) for widget in self.rows()}
-            
-        for cat_id, btn in self.sidebar_buttons.items():
-            if cat_id in present_categories:
-                btn.show()
-            else:
-                btn.hide()
-                if btn.isChecked():
-                    self.sidebar_buttons["all"].setChecked(True)
-                    
-        # Update mass actions layout based on active category
-        for btn in self.category_group.buttons():
-            if btn.isChecked():
-                # We extract cid from our dictionary
-                cat_id = "all"
-                for cid, button in self.sidebar_buttons.items():
-                    if button == btn: cat_id = cid
-                self.filter_list(cat_id)
-                break
+    # ------------------------------------------------------------ список файлов
 
     def browse_files(self):
         files, _ = QFileDialog.getOpenFileNames(self, "Выберите файлы для конвертации")
         if files:
             self.add_files(files)
 
-    def filter_list(self, category):
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
-            widget = self.file_list.itemWidget(item)
-            item.setHidden(category != "all" and formats.category(widget.file_path) != category)
-
-        active_super = None
-        if category != "all":
-            active_super = category
-        else:
-            super_cats = {formats.category(widget.file_path) for widget in self.rows()}
-            if len(super_cats) == 1:
-                active_super = super_cats.pop()
-                
-        if not active_super:
-            self.mass_action_widget.hide()
-        else:
-            self.mass_action_widget.show()
-            self.combo_mass.blockSignals(True)
-            self.combo_mass.clear()
-            self.btn_merge_pdf.hide()
-            
-            if active_super == "image" and self.cb_remove_bg.isChecked():
-                self.combo_mass.addItems(formats.TRANSPARENT_TARGETS)
+    def add_files(self, paths):
+        refused = []
+        for path in FileList.expand_folders(paths):
+            if path in self.files:
+                continue
+            reason = catalog.refusal(path)
+            if reason:
+                refused.append(f"{os.path.basename(path)} ({reason})")
             else:
-                self.combo_mass.addItems(formats.CATEGORY_TARGETS[active_super])
-            if active_super == "doc":
-                self.btn_merge_pdf.show()
-                
-            self.combo_mass.blockSignals(False)
+                self.files.add(path, self.actions.remove_bg.isChecked())
+        text = f"Файлов в очереди: {self.files.count()}" if self.files.count() else EMPTY_TEXT
+        if refused:
+            more = f" и ещё {len(refused) - 1}" if len(refused) > 1 else ""
+            text += f". Не добавлено: {refused[0]}{more}"
+        self.status.label.setText(text)
+        self._update_categories()
+        self._update()
 
-    def on_remove_bg_changed(self, state):
-        is_checked = (state == Qt.CheckState.Checked.value)
-        transparent_formats = formats.TRANSPARENT_TARGETS
-        all_formats = formats.CATEGORY_TARGETS["image"]
-        
-        for i in range(self.file_list.count()):
-            widget = self.file_list.itemWidget(self.file_list.item(i))
-            if formats.category(widget.file_path) == "image":
-                current = widget.combo_format.currentText()
-                widget.combo_format.blockSignals(True)
-                widget.combo_format.clear()
-                if is_checked:
-                    widget.combo_format.addItems(transparent_formats)
-                    widget.combo_format.setCurrentText(current if current in transparent_formats else "PNG")
-                else:
-                    widget.combo_format.addItems(all_formats)
-                    widget.combo_format.setCurrentText(current)
-                widget.combo_format.blockSignals(False)
-                    
-        if self.mass_action_widget.isVisible():
-            if self.combo_mass.findText("PNG") >= 0:
-                current = self.combo_mass.currentText()
-                self.combo_mass.blockSignals(True)
-                self.combo_mass.clear()
-                if is_checked:
-                    self.combo_mass.addItems(transparent_formats)
-                    self.combo_mass.setCurrentText(current if current in transparent_formats else "PNG")
-                else:
-                    self.combo_mass.addItems(all_formats)
-                    self.combo_mass.setCurrentText(current)
-                self.combo_mass.blockSignals(False)
+    def clear_list(self):
+        self.files.clear()
+        self.status.label.setText(EMPTY_TEXT)
+        self._totals = {}
+        self._update_categories()
+        self._update()
 
-    def apply_mass_format(self, index):
-        if index < 0: return
-        target = self.combo_mass.itemText(index)
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
-            if not item.isHidden():
-                widget = self.file_list.itemWidget(item)
-                idx = widget.combo_format.findText(target)
-                if idx >= 0:
-                    widget.combo_format.setCurrentIndex(idx)
+    def _update_categories(self):
+        present = self.files.categories()
+        self.sidebar.setVisible(bool(present))
+        self.sidebar.show_categories(present)
+        self._show_category(self.sidebar.current)
 
-    def merge_pdfs(self):
-        import pymupdf
-        import subprocess
-        
-        pdf_files = []
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
-            if not item.isHidden():
-                widget = self.file_list.itemWidget(item)
-                if widget.file_path.lower().endswith('.pdf'):
-                    pdf_files.append(widget.file_path)
-                    
-        if len(pdf_files) < 2:
-            self.lbl_status_global.setText("Для склейки нужно минимум 2 PDF-файла.")
+    def _show_category(self, category):
+        self.files.show_category(category)
+        self._update_format_bar()
+
+    def _update_format_bar(self):
+        """«Применить ко всем» видно, когда в списке файлы одной категории."""
+        rows = self.files.visible_rows()
+        if len({catalog.category(row.file_path) for row in rows}) != 1:
+            self.formats.hide()
             return
-            
-        folder = self.output_dir if self.output_dir else os.path.dirname(pdf_files[0])
-        output_path = os.path.join(folder, "Merged_Document.pdf")
-        
-        self.lbl_status_global.setText("Склеиваем PDF...")
-        QApplication.processEvents()
-        
-        try:
-            merged = pymupdf.open()
-            for pdf in pdf_files:
-                doc = pymupdf.open(pdf)
-                merged.insert_pdf(doc)
-                doc.close()
-            merged.save(output_path)
-            merged.close()
-            self.lbl_status_global.setText(f"Успешно склеено в: Merged_Document.pdf")
-        except Exception as e:
-            self.lbl_status_global.setText(f"Ошибка при склейке: {str(e)}")
+        self.formats.set_formats(list(dict.fromkeys(target for row in rows for target in row.formats())))
+        self.formats.merge.setVisible(catalog.can_merge([row.file_path for row in rows
+                                                         if catalog.extension(row.file_path) == ".pdf"]))
+        self.formats.show()
 
-    def open_output_folder(self):
-        import subprocess
-        if self.file_list.count() == 0: return
-        folder = self.output_dir if self.output_dir else os.path.dirname(self.file_list.itemWidget(self.file_list.item(0)).file_path)
-        if os.name == 'nt':
-            subprocess.Popen(f'explorer "{folder}"')
+    @contextmanager
+    def _many_changes(self):
+        self._postponed = True
+        try:
+            yield
+        finally:
+            self._postponed = False
+            self._update()
+
+    def apply_format_to_all(self, target):
+        with self._many_changes():
+            for row in self.files.visible_rows():
+                if not row.is_busy and target in row.formats():
+                    row.combo_format.setCurrentText(target)
+
+    def _on_format_changed(self, row):
+        if not row.is_busy:
+            row.reset()
+            self.files.fit(row)
+        self._update()
+
+    def _on_remove_bg_changed(self, checked):
+        with self._many_changes():
+            for row in self.files.rows():
+                if catalog.can_remove_bg(row.file_path) and not row.is_busy:
+                    row.set_formats(checked)
+                    row.reset()  # тот же формат, но теперь с удалением фона: файл надо сделать заново
+                    self.files.fit(row)
+            self._update_format_bar()
+
+    # ------------------------------------------------------------ кнопки
+
+    def _update(self):
+        if self._postponed:
+            return
+        busy = self.queue.busy
+        rows = self.files.rows()
+        finished = bool(rows) and all(row.status is Status.DONE for row in rows)
+        self.actions.convert.setVisible(not finished)
+        self.actions.convert.setEnabled(not busy)
+        self.actions.convert.setText("В процессе..." if busy else "Конвертировать")
+        # Настройки читаются при запуске: менять их во время работы бессмысленно
+        for control in (self.actions.clear, self.actions.output, self.actions.optimize, self.actions.remove_bg,
+                        self.actions.zip):
+            control.setEnabled(not busy)
+        self.formats.merge.setEnabled(not busy)
+        self.status.cancel.setVisible(busy)
+        self.status.open_folder.setVisible(not busy and (finished or self._totals.get(Status.DONE, 0) > 0))
+
+        remove_bg = self.actions.remove_bg.isChecked()
+        self.actions.remove_bg.setVisible(any(catalog.can_remove_bg(row.file_path) for row in rows))
+        compressible = [row.target for row in rows if catalog.can_compress(row.file_path, row.target, remove_bg)]
+        self.actions.optimize.setVisible(bool(compressible))
+        self.actions.optimize.setToolTip("Действует на " + ", ".join(COMPRESSION))
+
+    # ------------------------------------------------------------ задачи
+
+    def _run(self, task, on_end):
+        self._handlers[task] = on_end
+        self.queue.start(task)
+        self._update()
+
+    def _on_progress(self, task, percent):
+        row = self._rows_by_task.get(task)
+        if row and not task.job.is_cancelled:
+            row.set_progress(percent)
+
+    def _on_ended(self, task):
+        self._handlers.pop(task)(task)
+        self._update()
+
+    def cancel(self):
+        for task, row in self._rows_by_task.items():
+            if row.status is Status.RUNNING:
+                row.set_cancelling()
+        self.queue.cancel_all()
+        self._update()
+
+    def closeEvent(self, event):
+        self.queue.cancel_all()  # дождётся их main(), окно закрывается сразу
+        super().closeEvent(event)
+
+    # ------------------------------------------------------------ конвертация
 
     def start_conversion(self):
-        if self.file_list.count() == 0:
+        rows = [row for row in self.files.rows() if row.status is not Status.DONE]
+        if self.queue.busy or not rows:
             return
-            
-        waiting = [widget for widget in self.rows() if widget.lbl_status.text() != "Успешно"]
-        if self.running or not waiting:
+        self._totals = {}
+        self._converted = {}
+        self.status.label.setText("Конвертация начата. Пожалуйста, подождите...")
+        optimize, remove_bg = self.actions.optimize.isChecked(), self.actions.remove_bg.isChecked()
+        for row in rows:
+            row.set_state(Status.WAITING)
+            self.files.fit(row)
+            task = ConvertTask(row.file_path, row.target, self.output_dir, optimize, remove_bg)
+            self._rows_by_task[task] = row
+            self._run(task, self._on_converted)
+
+    def _on_converted(self, task):
+        row = self._rows_by_task.pop(task)
+        row.set_state(task.status, task.message)
+        self.files.fit(row)
+        self._totals[task.status] = self._totals.get(task.status, 0) + 1
+        self._converted[row] = task.outputs
+        if self._rows_by_task:
             return
-            
-        self.running = len(waiting)
-        self.succeeded = self.failed = 0
-        self.converted_files = []
-        self.update_buttons()
-        self.lbl_status_global.setText("Конвертация начата. Пожалуйста, подождите...")
-        
-        for widget in waiting:
-            self.show_error(widget, "")
-            widget.set_progress(0)
-            target_format = widget.combo_format.currentText()
-            optimize_web = self.cb_optimize.isChecked()
-            remove_bg = self.cb_remove_bg.isChecked()
-            
-            task = ConvertTask(widget.file_path, target_format, self.output_dir, optimize=optimize_web, remove_bg=remove_bg)
-            task.signals.progress.connect(self.on_conversion_progress)
-            task.signals.finished.connect(self.on_conversion_finished)
-            self.threadpool.start(task)
-
-    def on_conversion_progress(self, file_path, percent):
-        for i in range(self.file_list.count()):
-            widget = self.file_list.itemWidget(self.file_list.item(i))
-            if widget.file_path == file_path:
-                widget.set_progress(percent)
-                break
-
-    def on_conversion_finished(self, file_path, success, message, output_files):
-        self.running -= 1
-        if success:
-            self.succeeded += 1
-            self.converted_files += output_files
+        summary = self._summary()
+        # В порядке списка, а не окончания: архив ляжет рядом с первым файлом
+        files = [path for row in self.files.rows() for path in self._converted.get(row, [])]
+        if self.actions.zip.isChecked() and files and not self._totals.get(Status.CANCELLED):
+            self.status.label.setText("Архивация в ZIP...")
+            job = Job(files[0], "zip", self.output_dir)
+            self._run(Task(job, lambda job: make_zip(job, files)),
+                      lambda task: self.status.label.setText(f"{summary}. {self._zip_result(task)}"))
         else:
-            self.failed += 1
-            
-        for widget in self.rows():
-            if widget.file_path == file_path:
-                if success:
-                    widget.set_status("Успешно", "#4CAF50")
-                else:
-                    widget.set_status("Ошибка", "#F44336")
-                    self.show_error(widget, message)
-                break
-        
-        if self.running == 0:
-            summary = f"Готово: {self.succeeded}" + (f", ошибок: {self.failed}" if self.failed else "")
-            if self.cb_zip.isChecked() and self.converted_files:
-                summary += ". " + self.create_zip()
-            self.lbl_status_global.setText(summary)
-            self.update_buttons()
+            self.status.label.setText(summary)
 
-    def create_zip(self):
-        import zipfile
-        self.lbl_status_global.setText("Архивация в ZIP...")
-        QApplication.processEvents()
-        folder = self.output_dir if self.output_dir else os.path.dirname(self.converted_files[0])
-        zip_path = os.path.join(folder, "OmniConvert_Archive.zip")
-        counter = 1
-        while os.path.exists(zip_path):
-            zip_path = os.path.join(folder, f"OmniConvert_Archive_{counter}.zip")
-            counter += 1
+    def _summary(self):
+        parts = [f"Готово: {self._totals.get(Status.DONE, 0)}"]
+        for status, word in ((Status.FAILED, "ошибок"), (Status.CANCELLED, "отменено")):
+            if self._totals.get(status):
+                parts.append(f"{word}: {self._totals[status]}")
+        return ", ".join(parts)
+
+    @staticmethod
+    def _zip_result(task):
+        if task.status is Status.DONE:
+            return f"Архив создан: {os.path.basename(task.outputs[0])}"
+        if task.status is Status.CANCELLED:
+            return "Архив не создан: отменено"
+        return f"Ошибка архивации: {task.message}"
+
+    # ------------------------------------------------------------ склейка PDF
+
+    def merge_pdfs(self):
+        paths = [row.file_path for row in self.files.visible_rows() if catalog.extension(row.file_path) == ".pdf"]
+        if self.queue.busy or not catalog.can_merge(paths):
+            return
+        self.status.label.setText("Склеиваем PDF...")
+        job = Job(paths[0], "pdf", self.output_dir)
+        self._run(Task(job, lambda job: merge_pdfs(job, paths)), self._on_merged)
+
+    def _on_merged(self, task):
+        if task.status is Status.DONE:
+            self.status.label.setText(f"Успешно склеено в: {os.path.basename(task.outputs[0])}")
+        elif task.status is Status.CANCELLED:
+            self.status.label.setText("Склейка отменена")
+        else:
+            self.status.label.setText(f"Ошибка при склейке: {task.message}")
+
+    # ------------------------------------------------------------ прочее
+
+    def select_output_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Выберите папку для сохранения")
+        if folder:
+            self.output_dir = folder
+            self.actions.output.setText(f"📂 Сохранять в: {os.path.basename(folder) or folder}")
+
+    def open_output_folder(self):
+        rows = self.files.rows()
+        if rows:
+            subprocess.Popen(["explorer", self.output_dir or os.path.dirname(rows[0].file_path)])
+
+    def add_to_send_to(self):
         try:
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                for f in self.converted_files:
-                    zipf.write(f, os.path.basename(f))
-            return f"Архив создан: {os.path.basename(zip_path)}"
+            shell.add_to_send_to()
         except Exception as e:
-            return f"Ошибка архивации: {e}"
+            QMessageBox.critical(self, "Ошибка", f"Не удалось добавить в меню 'Отправить':\n{friendly_error(e)}")
+        else:
+            QMessageBox.information(self, "Успех", "OmniConvert добавлен в меню Windows!\nТеперь можно выделить "
+                                    "файлы, нажать правую кнопку мыши -> Отправить -> OmniConvert.")

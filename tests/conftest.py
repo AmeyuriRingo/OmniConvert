@@ -21,22 +21,31 @@ def sample_dir(tmp_path_factory):
     return folder
 
 
-@pytest.fixture
-def convert(tmp_path):
-    """Запускает настоящую конвертацию, возвращает (успех, сообщение, {имя: путь})."""
-    from core.converter import ConvertTask
+@pytest.fixture(scope="session")
+def long_video(tmp_path_factory):
+    """Видео, которое перекодируется в WEBM дольше, чем идёт любой тест."""
+    path = tmp_path_factory.mktemp("long") / "long.mp4"
+    samples.make_video(path, "640x360", 120)
+    return path
 
-    out = tmp_path / "out"
-    out.mkdir()
+
+@pytest.fixture
+def out(tmp_path):
+    folder = tmp_path / "out"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def convert(out):
+    """Запускает настоящую конвертацию, возвращает (успех, сообщение, {имя: путь})."""
+    from core.tasks import ConvertTask, Status
 
     def run(source, target, **options):
-        results = []
         before = set(out.iterdir())
         task = ConvertTask(str(source), target, str(out), **options)
-        task.signals.finished.connect(lambda *args: results.append(args))
         task.run()
-        _, ok, message, _ = results[0]
         created = {p.name: p for p in sorted(set(out.iterdir()) - before)}
-        return ok, message, created
+        return task.status is Status.DONE, task.message, created
 
     return run

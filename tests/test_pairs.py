@@ -9,20 +9,20 @@ import openpyxl
 
 import samples
 
-SOURCES = ([f"image.{e}" for e in samples.IMAGES] + [f"video.{e}" for e in samples.VIDEOS]
-           + [f"audio.{e}" for e in samples.AUDIOS]
-           + ["doc.pdf", "doc.docx", "doc.txt", "doc.md", "doc.html", "table.csv", "table.xlsx"])
 PILLOW_NAME = {"JPG": "JPEG"}
 
 
 def offered_formats(path):
-    from ui.main_window import FileItemWidget
+    from ui.file_row import FileRow
 
-    widget = FileItemWidget(str(path))  # ссылка держит список форматов живым
-    combo = widget.combo_format
-    model = combo.model()
-    return [combo.itemText(i) for i in range(combo.count())
-            if combo.itemText(i) and model.item(i).isEnabled()]
+    return FileRow(str(path)).formats()
+
+
+def test_every_catalog_format_has_a_sample():
+    from core import catalog
+
+    extensions = {ext for op in catalog.OPERATIONS for ext in op.sources} | set(catalog.SYNONYMS)
+    assert {Path(name).suffix for name in samples.NAMES} == extensions
 
 
 def assert_readable(path, target):
@@ -43,7 +43,7 @@ def assert_readable(path, target):
         samples.ffmpeg("-i", path, "-f", "null", "-")
 
 
-@pytest.mark.parametrize("name", SOURCES)
+@pytest.mark.parametrize("name", samples.NAMES)
 def test_every_offered_format_converts(app, sample_dir, convert, name):
     targets = offered_formats(sample_dir / name)
     assert targets

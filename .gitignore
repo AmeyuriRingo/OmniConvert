@@ -9,3 +9,4 @@ __pycache__/
 .vscode/
 samples/
 .pytest_cache/
+models/
