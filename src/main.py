@@ -11,6 +11,10 @@ from PySide6.QtWidgets import QApplication
 from ui.main_window import MainWindow
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
+        from core import selftest
+        sys.exit(selftest.run(sys.argv[2]))
+
     app = QApplication(sys.argv)
     
     # Применяем встроенный стиль Fusion (остальное стилизуется в main_window.py)
@@ -20,11 +24,7 @@ def main():
     window.show()
     
     if len(sys.argv) > 1:
-        import os
-        files_to_add = []
-        for arg in sys.argv[1:]:
-            if os.path.exists(arg) and os.path.isfile(arg):
-                files_to_add.append(arg)
+        files_to_add = [arg for arg in sys.argv[1:] if os.path.exists(arg)]
         if files_to_add:
             window.add_files(files_to_add)
 

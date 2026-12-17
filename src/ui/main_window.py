@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFontMetrics
 from PySide6.QtWidgets import QSizePolicy
+from core import formats
 from core.converter import ConvertTask
 
 class ElidedLabel(QLabel):
@@ -119,54 +120,16 @@ class FileItemWidget(QWidget):
         view.setMinimumWidth(100)
         self.combo_format.setView(view)
         
-        ext = os.path.splitext(file_path)[1].lower()
-        image_exts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff'}
-        video_exts = {'.mp4', '.mkv', '.avi', '.mov', '.webm'}
-        audio_exts = {'.mp3', '.wav', '.flac', '.aac', '.ogg'}
-        doc_exts = {'.pdf', '.docx', '.txt', '.md', '.html'}
-        table_exts = {'.csv', '.xlsx'}
-        
-        if ext in image_exts:
-            self.combo_format.addItem("-- Изображения --")
-            self.combo_format.model().item(0).setEnabled(False)
-            formats = ["PNG", "JPG", "WEBP", "BMP", "GIF"]
-            self.combo_format.addItems(formats)
-            self.combo_format.setCurrentText(ext[1:].upper() if ext[1:].upper() in formats else "JPG")
-        elif ext in video_exts:
-            self.combo_format.addItem("-- Видео --")
-            self.combo_format.model().item(0).setEnabled(False)
-            formats = ["MP4", "MKV", "AVI", "MOV", "WEBM", "GIF"]
-            self.combo_format.addItems(formats)
-            self.combo_format.insertSeparator(self.combo_format.count())
-            self.combo_format.addItem("-- Аудио --")
-            self.combo_format.model().item(self.combo_format.count()-1).setEnabled(False)
-            self.combo_format.addItems(["MP3", "WAV", "OGG"])
-            self.combo_format.setCurrentText(ext[1:].upper() if ext[1:].upper() in formats else "MP4")
-        elif ext in audio_exts:
-            self.combo_format.addItem("-- Аудио --")
-            self.combo_format.model().item(0).setEnabled(False)
-            formats = ["MP3", "WAV", "FLAC", "AAC", "OGG"]
-            self.combo_format.addItems(formats)
-            self.combo_format.setCurrentText(ext[1:].upper() if ext[1:].upper() in formats else "MP3")
-        elif ext in doc_exts:
-            self.combo_format.addItem("-- Документы --")
-            self.combo_format.model().item(0).setEnabled(False)
-            if ext == '.pdf':
-                formats = ["DOCX", "PDF"]
-                self.combo_format.addItems(formats)
-                self.combo_format.setCurrentIndex(1)
-            else:
-                formats = ["DOCX", "TXT", "MD", "HTML"]
-                self.combo_format.addItems(formats)
-                self.combo_format.setCurrentText(ext[1:].upper() if ext[1:].upper() in formats else "DOCX")
-        elif ext in table_exts:
-            self.combo_format.addItem("-- Таблицы --")
-            self.combo_format.model().item(0).setEnabled(False)
-            formats = ["XLSX"] if ext == '.csv' else ["CSV"]
-            self.combo_format.addItems(formats)
-            self.combo_format.setCurrentIndex(1)
+        for title, group in formats.target_groups(file_path):
+            if self.combo_format.count():
+                self.combo_format.insertSeparator(self.combo_format.count())
+            self.combo_format.addItem(f"-- {title} --")
+            self.combo_format.model().item(self.combo_format.count() - 1).setEnabled(False)
+            self.combo_format.addItems(group)
+        if self.combo_format.count():
+            self.combo_format.setCurrentText(formats.default_target(file_path))
         else:
-            self.combo_format.addItems([ext[1:].upper()])
+            self.combo_format.addItem(formats.extension(file_path)[1:].upper())
             
         self.combo_format.setStyleSheet(f"""
             QComboBox {{ 
@@ -220,7 +183,17 @@ class FileItemWidget(QWidget):
         self.lbl_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.lbl_status.setStyleSheet(f"background: transparent; color: #aaaaaa; font-size: 13px; font-weight: bold; {font_style}")
         
-        layout.addWidget(self.lbl_name, stretch=1)
+        self.lbl_error = QLabel()
+        self.lbl_error.setWordWrap(True)
+        self.lbl_error.setStyleSheet(f"background: transparent; color: #F44336; font-size: 12px; {font_style}")
+        self.lbl_error.hide()
+        
+        name_layout = QVBoxLayout()
+        name_layout.setSpacing(2)
+        name_layout.addWidget(self.lbl_name)
+        name_layout.addWidget(self.lbl_error)
+        
+        layout.addLayout(name_layout, stretch=1)
         layout.addWidget(self.lbl_size)
         layout.addWidget(arrow)
         layout.addWidget(self.combo_format)
@@ -230,6 +203,15 @@ class FileItemWidget(QWidget):
         self.lbl_status.setText(text)
         font_style = "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
         self.lbl_status.setStyleSheet(f"background: transparent; color: {color}; font-size: 13px; font-weight: bold; {font_style}")
+
+    def set_error(self, reason):
+        """Показывает причину ошибки под именем файла, пустая строка её убирает."""
+        self.lbl_error.setText(reason)
+        self.lbl_error.setVisible(bool(reason))
+
+    def reset(self):
+        self.set_status("Готов")
+        self.set_error("")
 
     def set_progress(self, percent):
         self.set_status(f"Обработка... {percent}%", "#0078d4")
@@ -244,6 +226,10 @@ class MainWindow(QMainWindow):
         
         self.threadpool = QThreadPool()
         self.output_dir = None
+        self.running = 0
+        self.succeeded = 0
+        self.failed = 0
+        self.converted_files = []
         
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -379,7 +365,9 @@ class MainWindow(QMainWindow):
         # --- Нижняя панель ---
         self.lbl_status_global = QLabel("Добавьте файлы или медиа для начала.")
         self.lbl_status_global.setStyleSheet("color: #888888; font-size: 14px;")
-        content_layout.addWidget(self.lbl_status_global)
+        status_layout = QHBoxLayout()
+        status_layout.addWidget(self.lbl_status_global, stretch=1)
+        content_layout.addLayout(status_layout)
         
         bottom_layout = QHBoxLayout()
         
@@ -416,13 +404,15 @@ class MainWindow(QMainWindow):
         
         self.btn_open_folder = QPushButton("📂 Открыть папку")
         self.btn_open_folder.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_open_folder.setFixedSize(160, 45)
+        self.btn_open_folder.setFixedSize(160, 34)
         self.btn_open_folder.hide()
         self.btn_open_folder.clicked.connect(self.open_output_folder)
         self.btn_open_folder.setStyleSheet("""
             QPushButton { background-color: #28a745; color: white; border: none; border-radius: 6px; font-weight: bold; font-size: 15px; }
             QPushButton:hover { background-color: #2ebd4e; }
         """)
+        
+        status_layout.addWidget(self.btn_open_folder)
         
         self.btn_convert = QPushButton("Конвертировать")
         self.btn_convert.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -444,7 +434,6 @@ class MainWindow(QMainWindow):
         bottom_layout.addStretch()
         bottom_layout.addWidget(self.btn_clear)
         bottom_layout.addSpacing(10)
-        bottom_layout.addWidget(self.btn_open_folder)
         bottom_layout.addWidget(self.btn_convert)
         content_layout.addLayout(bottom_layout)
         
@@ -488,21 +477,18 @@ oLink.Save
             if not folder_name: folder_name = folder
             self.btn_output.setText(f"📂 Сохранять в: {folder_name}")
 
-    def add_files(self, files):
-        for f in files:
-            exists = False
-            for i in range(self.file_list.count()):
-                widget = self.file_list.itemWidget(self.file_list.item(i))
-                if widget and widget.file_path == f:
-                    exists = True
-                    break
-            
-            if not exists:
-                list_item = QListWidgetItem(self.file_list)
-                widget = FileItemWidget(f)
-                list_item.setSizeHint(widget.sizeHint())
-                self.file_list.addItem(list_item)
-                self.file_list.setItemWidget(list_item, widget)
+    def add_files(self, paths):
+        known = {widget.file_path for widget in self.rows()}
+        for f in self.expand_folders(paths):
+            if f in known:
+                continue
+            known.add(f)
+            list_item = QListWidgetItem(self.file_list)
+            widget = FileItemWidget(f)
+            widget.combo_format.currentTextChanged.connect(lambda _, w=widget: self.on_format_changed(w))
+            list_item.setSizeHint(widget.sizeHint())
+            self.file_list.addItem(list_item)
+            self.file_list.setItemWidget(list_item, widget)
         
         count = self.file_list.count()
         self.lbl_status_global.setText(f"Файлов в очереди: {count}")
@@ -511,15 +497,51 @@ oLink.Save
         if self.cb_remove_bg.isChecked():
             self.on_remove_bg_changed(Qt.CheckState.Checked.value)
         
-        self.btn_open_folder.hide()
-        self.btn_convert.show()
+        self.update_buttons()
+
+    @staticmethod
+    def expand_folders(paths):
+        """Вместо папки возвращает поддерживаемые файлы из неё и всех вложенных папок."""
+        for path in paths:
+            if not os.path.isdir(path):
+                yield os.path.normpath(path)
+                continue
+            for folder, _, names in os.walk(path):
+                for name in sorted(names):
+                    if formats.category(name):
+                        yield os.path.normpath(os.path.join(folder, name))
+
+    def rows(self):
+        return [self.file_list.itemWidget(self.file_list.item(i)) for i in range(self.file_list.count())]
+
+    def show_error(self, widget, reason):
+        widget.set_error(reason)
+        for i in range(self.file_list.count()):
+            item = self.file_list.item(i)
+            if self.file_list.itemWidget(item) is widget:
+                item.setSizeHint(widget.sizeHint())
+
+    def on_format_changed(self, widget):
+        if "Обработка" not in widget.lbl_status.text():
+            widget.reset()
+            self.show_error(widget, "")
+            self.update_buttons()
+
+    def update_buttons(self):
+        """«Конвертировать» видна, пока есть что конвертировать, «Открыть папку», когда есть результат."""
+        waiting = any(widget.lbl_status.text() != "Успешно" for widget in self.rows())
+        finished = self.file_list.count() > 0 and not waiting
+        self.btn_convert.setVisible(not finished)
+        self.btn_convert.setEnabled(self.running == 0)
+        self.btn_convert.setText("В процессе..." if self.running else "Конвертировать")
+        self.btn_open_folder.setVisible(self.running == 0 and (finished or self.succeeded > 0))
 
     def clear_list(self):
         self.file_list.clear()
         self.update_sidebar_categories()
         self.lbl_status_global.setText("Добавьте файлы или медиа для начала.")
-        self.btn_open_folder.hide()
-        self.btn_convert.show()
+        self.succeeded = self.failed = 0
+        self.update_buttons()
 
     def update_sidebar_categories(self):
         if self.file_list.count() == 0:
@@ -529,24 +551,7 @@ oLink.Save
             
         self.sidebar.show()
         
-        present_categories = set(["all"])
-        image_exts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff'}
-        video_exts = {'.mp4', '.mkv', '.avi', '.mov', '.webm'}
-        audio_exts = {'.mp3', '.wav', '.flac', '.aac', '.ogg'}
-        doc_exts = {'.pdf', '.docx', '.txt', '.md', '.html'}
-        table_exts = {'.csv', '.xlsx'}
-        
-        for i in range(self.file_list.count()):
-            item = self.file_list.item(i)
-            widget = self.file_list.itemWidget(item)
-            if not widget: continue
-            
-            ext = os.path.splitext(widget.file_path)[1].lower()
-            if ext in image_exts: present_categories.add("image")
-            elif ext in video_exts: present_categories.add("video")
-            elif ext in audio_exts: present_categories.add("audio")
-            elif ext in doc_exts: present_categories.add("doc")
-            elif ext in table_exts: present_categories.add("table")
+        present_categories = {"all"} | {formats.category(widget.file_path) for widget in self.rows()}
             
         for cat_id, btn in self.sidebar_buttons.items():
             if cat_id in present_categories:
@@ -572,45 +577,18 @@ oLink.Save
             self.add_files(files)
 
     def filter_list(self, category):
-        image_exts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff'}
-        video_exts = {'.mp4', '.mkv', '.avi', '.mov', '.webm'}
-        audio_exts = {'.mp3', '.wav', '.flac', '.aac', '.ogg'}
-        doc_exts = {'.pdf', '.docx', '.txt', '.md', '.html'}
-        table_exts = {'.csv', '.xlsx'}
-        
         for i in range(self.file_list.count()):
             item = self.file_list.item(i)
             widget = self.file_list.itemWidget(item)
-            if not widget: continue
-            
-            ext = os.path.splitext(widget.file_path)[1].lower()
-            show = False
-            
-            if category == "all": show = True
-            elif category == "image" and ext in image_exts: show = True
-            elif category == "video" and ext in video_exts: show = True
-            elif category == "audio" and ext in audio_exts: show = True
-            elif category == "doc" and ext in doc_exts: show = True
-            elif category == "table" and ext in table_exts: show = True
-            
-            item.setHidden(not show)
+            item.setHidden(category != "all" and formats.category(widget.file_path) != category)
 
         active_super = None
         if category != "all":
             active_super = category
         else:
-            super_cats = set()
-            for i in range(self.file_list.count()):
-                widget = self.file_list.itemWidget(self.file_list.item(i))
-                ext = os.path.splitext(widget.file_path)[1].lower()
-                if ext in image_exts: super_cats.add("image")
-                elif ext in video_exts: super_cats.add("video")
-                elif ext in audio_exts: super_cats.add("audio")
-                elif ext in doc_exts: super_cats.add("doc")
-                elif ext in table_exts: super_cats.add("table")
-            
+            super_cats = {formats.category(widget.file_path) for widget in self.rows()}
             if len(super_cats) == 1:
-                active_super = list(super_cats)[0]
+                active_super = super_cats.pop()
                 
         if not active_super:
             self.mass_action_widget.hide()
@@ -620,33 +598,23 @@ oLink.Save
             self.combo_mass.clear()
             self.btn_merge_pdf.hide()
             
-            if active_super == "image":
-                if self.cb_remove_bg.isChecked():
-                    self.combo_mass.addItems(["PNG", "WEBP", "GIF"])
-                else:
-                    self.combo_mass.addItems(["PNG", "JPG", "WEBP", "BMP", "GIF"])
-            elif active_super == "video":
-                self.combo_mass.addItems(["MP4", "MKV", "AVI", "MOV", "WEBM", "GIF"])
-            elif active_super == "audio":
-                self.combo_mass.addItems(["MP3", "WAV", "FLAC", "AAC", "OGG"])
-            elif active_super == "doc":
-                self.combo_mass.addItems(["DOCX", "TXT", "MD", "HTML", "PDF"])
+            if active_super == "image" and self.cb_remove_bg.isChecked():
+                self.combo_mass.addItems(formats.TRANSPARENT_TARGETS)
+            else:
+                self.combo_mass.addItems(formats.CATEGORY_TARGETS[active_super])
+            if active_super == "doc":
                 self.btn_merge_pdf.show()
-            elif active_super == "table":
-                self.combo_mass.addItems(["CSV", "XLSX"])
                 
             self.combo_mass.blockSignals(False)
 
     def on_remove_bg_changed(self, state):
         is_checked = (state == Qt.CheckState.Checked.value)
-        image_exts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff'}
-        transparent_formats = ["PNG", "WEBP", "GIF"]
-        all_formats = ["PNG", "JPG", "WEBP", "BMP", "GIF"]
+        transparent_formats = formats.TRANSPARENT_TARGETS
+        all_formats = formats.CATEGORY_TARGETS["image"]
         
         for i in range(self.file_list.count()):
             widget = self.file_list.itemWidget(self.file_list.item(i))
-            ext = os.path.splitext(widget.file_path)[1].lower()
-            if ext in image_exts:
+            if formats.category(widget.file_path) == "image":
                 current = widget.combo_format.currentText()
                 widget.combo_format.blockSignals(True)
                 widget.combo_format.clear()
@@ -727,17 +695,18 @@ oLink.Save
         if self.file_list.count() == 0:
             return
             
-        self.btn_convert.setEnabled(False)
-        self.btn_convert.setText("В процессе...")
-        self.lbl_status_global.setText("Конвертация начата. Пожалуйста, подождите...")
-        self.converted_files = []
-        
-        for i in range(self.file_list.count()):
-            widget = self.file_list.itemWidget(self.file_list.item(i))
+        waiting = [widget for widget in self.rows() if widget.lbl_status.text() != "Успешно"]
+        if self.running or not waiting:
+            return
             
-            if widget.lbl_status.text() == "Успешно":
-                continue
-                
+        self.running = len(waiting)
+        self.succeeded = self.failed = 0
+        self.converted_files = []
+        self.update_buttons()
+        self.lbl_status_global.setText("Конвертация начата. Пожалуйста, подождите...")
+        
+        for widget in waiting:
+            self.show_error(widget, "")
             widget.set_progress(0)
             target_format = widget.combo_format.currentText()
             optimize_web = self.cb_optimize.isChecked()
@@ -755,44 +724,44 @@ oLink.Save
                 widget.set_progress(percent)
                 break
 
-    def on_conversion_finished(self, file_path, success, message, output_file):
-        for i in range(self.file_list.count()):
-            widget = self.file_list.itemWidget(self.file_list.item(i))
+    def on_conversion_finished(self, file_path, success, message, output_files):
+        self.running -= 1
+        if success:
+            self.succeeded += 1
+            self.converted_files += output_files
+        else:
+            self.failed += 1
+            
+        for widget in self.rows():
             if widget.file_path == file_path:
                 if success:
                     widget.set_status("Успешно", "#4CAF50")
-                    if output_file:
-                        self.converted_files.append(output_file)
                 else:
-                    widget.set_status(f"Ошибка", "#F44336")
+                    widget.set_status("Ошибка", "#F44336")
+                    self.show_error(widget, message)
                 break
         
-        all_done = True
-        for i in range(self.file_list.count()):
-            w = self.file_list.itemWidget(self.file_list.item(i))
-            if "Обработка..." in w.lbl_status.text():
-                all_done = False
-                
-        if all_done:
-            if getattr(self, "cb_zip", None) and self.cb_zip.isChecked() and self.converted_files:
-                self.lbl_status_global.setText("Архивация в ZIP...")
-                QApplication.processEvents()
-                import zipfile
-                folder = self.output_dir if self.output_dir else os.path.dirname(self.converted_files[0])
-                zip_path = os.path.join(folder, "OmniConvert_Archive.zip")
-                counter = 1
-                while os.path.exists(zip_path):
-                    zip_path = os.path.join(folder, f"OmniConvert_Archive_{counter}.zip")
-                    counter += 1
-                try:
-                    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                        for f in self.converted_files:
-                            zipf.write(f, os.path.basename(f))
-                    self.lbl_status_global.setText(f"Конвертация завершена! Архив создан: {os.path.basename(zip_path)}")
-                except Exception as e:
-                    self.lbl_status_global.setText(f"Конвертация завершена, но ошибка архивации: {e}")
-            else:
-                self.lbl_status_global.setText("Конвертация завершена!")
-                
-            self.btn_convert.hide()
-            self.btn_open_folder.show()
+        if self.running == 0:
+            summary = f"Готово: {self.succeeded}" + (f", ошибок: {self.failed}" if self.failed else "")
+            if self.cb_zip.isChecked() and self.converted_files:
+                summary += ". " + self.create_zip()
+            self.lbl_status_global.setText(summary)
+            self.update_buttons()
+
+    def create_zip(self):
+        import zipfile
+        self.lbl_status_global.setText("Архивация в ZIP...")
+        QApplication.processEvents()
+        folder = self.output_dir if self.output_dir else os.path.dirname(self.converted_files[0])
+        zip_path = os.path.join(folder, "OmniConvert_Archive.zip")
+        counter = 1
+        while os.path.exists(zip_path):
+            zip_path = os.path.join(folder, f"OmniConvert_Archive_{counter}.zip")
+            counter += 1
+        try:
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                for f in self.converted_files:
+                    zipf.write(f, os.path.basename(f))
+            return f"Архив создан: {os.path.basename(zip_path)}"
+        except Exception as e:
+            return f"Ошибка архивации: {e}"
