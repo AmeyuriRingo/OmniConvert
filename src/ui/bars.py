@@ -49,6 +49,9 @@ class ActionBar(QWidget):
         self.output = button("📂 Сохранять рядом с оригиналом", styles.OUTPUT_BUTTON, None, 45)
         self.optimize = checkbox(" Сжать файлы")
         self.remove_bg = checkbox(" Удалить фон")
+        # Без компонента удаления фона вместо галочки кнопка, которая его скачивает
+        self.get_background = button("📥 Скачать удаление фона", styles.CLEAR_BUTTON, None, 34)
+        self.get_background.hide()
         self.zip = checkbox(" В ZIP-архив")
         self.clear = button("Очистить список", styles.CLEAR_BUTTON, 150, 45)
         self.convert = button("Конвертировать", styles.CONVERT_BUTTON, 160, 45)
@@ -57,7 +60,7 @@ class ActionBar(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.output)
         layout.addSpacing(15)
-        for option in (self.optimize, self.remove_bg, self.zip):
+        for option in (self.optimize, self.remove_bg, self.get_background, self.zip):
             layout.addWidget(option)
             layout.addSpacing(10)
         layout.addStretch()

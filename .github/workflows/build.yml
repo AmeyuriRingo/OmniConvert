@@ -1,0 +1,100 @@
+# Тесты, сборка, самопроверка собранной программы и установщика. Тег v* публикует релиз.
+# Порядок шагов взят из Sweetch (krllmrzv/Sweetch, .github/workflows/build.yml, MIT).
+name: OmniConvert Windows
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['docs/**', '**.md']  # минуты Windows в приватном репозитории считаются вдвойне
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Model for the tests
+        run: python scripts/fetch_model.py
+      - name: Test
+        run: python -m pytest -q
+      - name: Build
+        run: python -m PyInstaller OmniConvert.spec --noconfirm
+      - name: Self-test of the built program
+        shell: pwsh
+        run: |
+          python tests/samples.py samples
+          $p = Start-Process ./dist/OmniConvert/OmniConvert.exe -ArgumentList '--self-test', 'samples' -PassThru -Wait
+          Get-Content samples/self-test/report.json
+          if ($p.ExitCode -ne 0) { throw 'self-test failed' }
+      - name: Background removal as a separate download
+        shell: pwsh
+        env:
+          OMNICONVERT_DATA: ${{ runner.temp }}\omniconvert-data
+        run: |
+          $p = Start-Process ./dist/OmniConvert/OmniConvert.exe -ArgumentList '--install-background' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content "$HOME\OmniConvert_log.txt" -ErrorAction SilentlyContinue; throw 'install failed' }
+          Remove-Item -Recurse samples/self-test
+          $p = Start-Process ./dist/OmniConvert/OmniConvert.exe -ArgumentList '--self-test', 'samples', '--with-background' -PassThru -Wait
+          Get-Content samples/self-test/report.json
+          if ($p.ExitCode -ne 0) { throw 'self-test with background removal failed' }
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          python scripts/package.py $version
+      - name: Install, self-test and uninstall silently
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*-setup.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'OmniConvert-installed'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$dir" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "setup exit $($p.ExitCode)" }
+          Remove-Item -Recurse samples/self-test
+          $p = Start-Process "$dir/OmniConvert.exe" -ArgumentList '--self-test', 'samples' -PassThru -Wait
+          Get-Content samples/self-test/report.json
+          if ($p.ExitCode -ne 0) { throw 'self-test of the installed program failed' }
+          $p = Start-Process "$dir/unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "uninstall exit $($p.ExitCode)" }
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir/OmniConvert.exe"); $i++) { Start-Sleep 1 }  # деинсталлятор доделывает в фоне
+          if (Test-Path "$dir/OmniConvert.exe") { throw 'uninstall left the program behind' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniConvert-Windows
+          path: release/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-test-report
+          path: samples/self-test/report.json
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniConvert-Windows
+          path: release
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "OmniConvert ${GITHUB_REF_NAME#v}" --generate-notes release/*

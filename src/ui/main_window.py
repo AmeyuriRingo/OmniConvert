@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
-from core import catalog, shell
+from core import background, catalog, shell
 from core.archive import make_zip
 from core.documents import merge_pdfs
 from core.images import COMPRESSION
@@ -34,6 +34,7 @@ class MainWindow(QMainWindow):
         self._totals = {}
         self._converted = {}      # строка -> созданные файлы
         self._postponed = False   # кнопки обновятся один раз в конце массового изменения
+        self._download = None     # скачивание компонента удаления фона
 
         self.sidebar = Sidebar()
         self.sidebar.hide()
@@ -69,6 +70,7 @@ class MainWindow(QMainWindow):
         self.status.open_folder.clicked.connect(self.open_output_folder)
         self.actions.output.clicked.connect(self.select_output_folder)
         self.actions.remove_bg.toggled.connect(self._on_remove_bg_changed)
+        self.actions.get_background.clicked.connect(self.download_background)
         self.actions.clear.clicked.connect(self.clear_list)
         self.actions.convert.clicked.connect(self.start_conversion)
         self._update()
@@ -176,7 +178,11 @@ class MainWindow(QMainWindow):
         self.status.open_folder.setVisible(not busy and (finished or self._totals.get(Status.DONE, 0) > 0))
 
         remove_bg = self.actions.remove_bg.isChecked()
-        self.actions.remove_bg.setVisible(any(catalog.can_remove_bg(row.file_path) for row in rows))
+        can_remove_bg = any(catalog.can_remove_bg(row.file_path) for row in rows)
+        self.actions.remove_bg.setVisible(can_remove_bg)
+        self.actions.get_background.setVisible(
+            not can_remove_bg and any(catalog.offers_remove_bg(row.file_path) for row in rows))
+        self.actions.get_background.setEnabled(not busy)
         compressible = [row.target for row in rows if catalog.can_compress(row.file_path, row.target, remove_bg)]
         self.actions.optimize.setVisible(bool(compressible))
         self.actions.optimize.setToolTip("Действует на " + ", ".join(COMPRESSION))
@@ -189,6 +195,9 @@ class MainWindow(QMainWindow):
         self._update()
 
     def _on_progress(self, task, percent):
+        if task is self._download:
+            self.status.label.setText(f"Скачивание удаления фона: {percent}%")
+            return
         row = self._rows_by_task.get(task)
         if row and not task.job.is_cancelled:
             row.set_progress(percent)
@@ -207,6 +216,31 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self.queue.cancel_all()  # дождётся их main(), окно закрывается сразу
         super().closeEvent(event)
+
+    # ------------------------------------------------------------ удаление фона
+
+    def download_background(self):
+        component = background.component()
+        size = background.megabytes(component.size)
+        answer = QMessageBox.question(
+            self, "Удаление фона",
+            f"Удаление фона ставится отдельно: нейросеть IS-Net и библиотеки для неё, {size}.\n\n"
+            "Файлы скачиваются с PyPI и GitHub, каждый проверяется по SHA-256. Скачать?")
+        if answer != QMessageBox.StandardButton.Yes or self.queue.busy:
+            return
+        self.status.label.setText(f"Скачивание удаления фона ({size})...")
+        self._download = Task(Job("background", "background"),
+                              lambda job: component.install(job.progress, job.check))
+        self._run(self._download, self._on_background_downloaded)
+
+    def _on_background_downloaded(self, task):
+        self._download = None
+        if task.status is Status.DONE:
+            self.status.label.setText("Удаление фона установлено")
+        elif task.status is Status.CANCELLED:
+            self.status.label.setText("Скачивание удаления фона отменено")
+        else:
+            self.status.label.setText(f"Не удалось скачать удаление фона: {task.message}")
 
     # ------------------------------------------------------------ конвертация
 

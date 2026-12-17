@@ -291,12 +291,61 @@ def test_options_are_shown_only_where_they_work(app, window, picture, sample_dir
     assert not window.actions.optimize.isVisible()
 
 
-def test_background_option_is_hidden_without_the_model(app, window, picture, monkeypatch, tmp_path):
-    from core import tools
+@pytest.fixture
+def no_component(monkeypatch, tmp_path):
+    """Собранная программа без компонента удаления фона; скачивать есть что."""
+    import fake_component
+    from core import background, tools
 
     monkeypatch.setattr(tools, "MODEL_DIR", str(tmp_path / "empty"))
+    component = background.Component({"files": fake_component.files(tmp_path / "source")}, tmp_path / "data")
+    monkeypatch.setattr(background, "_component", component)
+    return component
+
+
+def answer(monkeypatch, button):
+    from PySide6.QtWidgets import QMessageBox
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda parent, title, text, *a: asked.append(text) or button)
+    return asked
+
+
+def test_background_removal_is_offered_for_download_without_the_component(app, window, picture, no_component,
+                                                                           monkeypatch, sample_dir):
+    from PySide6.QtWidgets import QMessageBox
+
+    from core import background
+
+    window.add_files([str(sample_dir / "audio.mp3")])
+    assert not window.actions.get_background.isVisible()
     window.add_files([picture])
     assert window.actions.optimize.isVisible() and not window.actions.remove_bg.isVisible()
+    assert window.actions.get_background.isVisible()
+
+    asked = answer(monkeypatch, QMessageBox.StandardButton.No)
+    window.actions.get_background.click()
+    assert background.megabytes(no_component.size) in asked[0] and "SHA-256" in asked[0]
+    assert not window.queue.busy and not no_component.is_installed()
+
+    answer(monkeypatch, QMessageBox.StandardButton.Yes)
+    window.actions.get_background.click()
+    wait_for(app, lambda: not window.queue.busy)
+    assert no_component.is_installed()
+    assert "установлено" in status(window)
+    assert window.actions.remove_bg.isVisible() and not window.actions.get_background.isVisible()
+
+
+def test_failed_download_is_explained(app, window, picture, no_component, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    no_component.files[0]["sha256"] = "0" * 64
+    window.add_files([picture])
+    answer(monkeypatch, QMessageBox.StandardButton.Yes)
+    window.actions.get_background.click()
+    wait_for(app, lambda: not window.queue.busy)
+    assert "SHA-256" in status(window)
+    assert window.actions.get_background.isVisible() and window.actions.get_background.isEnabled()
 
 
 def test_removing_background_restricts_formats_and_resets_finished_rows(app, window, picture):

@@ -16,10 +16,30 @@ from core import tools
 from ui.main_window import MainWindow
 
 
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
+def command(args):
+    """Работа без окна или None, если её не просили."""
+    if args[:1] == ["--self-test"] and len(args) in (2, 3):
         from core import selftest
-        sys.exit(selftest.run(sys.argv[2]))
+        return lambda: selftest.run(args[1], require_background=args[2:] == ["--with-background"])
+    if args == ["--install-background"]:
+        from core import background
+        return background.install_from_command_line
+    return None
+
+
+def run_command(work):
+    """Код выхода вместо необработанной ошибки: в собранной программе она открыла бы окно и ждала клика."""
+    try:
+        return work()
+    except Exception as e:  # noqa: BLE001
+        print(f"Ошибка: {e!r}", file=sys.stderr)
+        return 1
+
+
+def main():
+    work = command(sys.argv[1:])
+    if work:
+        sys.exit(run_command(work))
 
     threading.Thread(target=tools.warm_up, daemon=True).start()
     app = QApplication(sys.argv)

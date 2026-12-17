@@ -10,3 +10,4 @@ __pycache__/
 samples/
 .pytest_cache/
 models/
+release/

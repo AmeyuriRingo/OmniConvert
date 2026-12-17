@@ -41,9 +41,9 @@ def _load_session(path):
 
 
 def remove_background(job):
+    session = background_session()  # сначала: библиотеки компонента становятся видны только тут
     from rembg import remove
 
-    session = background_session()
     job.check()
     with open(job.source, "rb") as f:
         result = remove(f.read(), session=session)

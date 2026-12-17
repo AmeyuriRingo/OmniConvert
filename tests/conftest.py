@@ -1,6 +1,9 @@
 import os
+import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Компонент удаления фона, поставленный на этом компьютере, в тестах не участвует
+os.environ["OMNICONVERT_DATA"] = tempfile.mkdtemp(prefix="omniconvert-data-")
 
 import pytest
 from PySide6.QtWidgets import QApplication

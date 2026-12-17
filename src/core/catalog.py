@@ -83,6 +83,12 @@ def is_available(op):
     return op.tool is None or op.tool.is_available()
 
 
+def offers_remove_bg(path):
+    """Удаление фона подходит этому файлу, даже если сейчас не установлено."""
+    ext = extension(path)
+    return any(op.remove_bg and ext in op.sources for op in OPERATIONS)
+
+
 def can_remove_bg(path):
     ext = extension(path)
     return any(op.remove_bg and ext in op.sources and is_available(op) for op in OPERATIONS)
