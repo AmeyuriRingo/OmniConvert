@@ -50,7 +50,7 @@ def closure(names):
 
 def main_requirements():
     names = [Requirement(line).name for line in (ROOT / "requirements.txt").read_text().splitlines()
-             if line.strip() and not line.startswith("#")]
+             if line.strip() and not line.startswith(("#", "-"))]
     return [name for name in names if project(name) not in COMPONENT + BUILD_ONLY]
 
 

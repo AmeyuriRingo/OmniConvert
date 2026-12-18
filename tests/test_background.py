@@ -115,6 +115,17 @@ def test_component_is_installed_from_the_command_line(tmp_path):
     assert background.Component.load(manifest, tmp_path / "data" / "background").is_installed()
 
 
+def test_command_line_works_where_windows_is_not_russian(tmp_path):
+    """Кодировка cp1252 не знает русских букв: вывод сообщения не должен ронять команду."""
+    manifest = fake_component.manifest(tmp_path / "source")
+    env = dict(__import__("os").environ, OMNICONVERT_DATA=str(tmp_path / "data"),
+               OMNICONVERT_BACKGROUND_MANIFEST=str(manifest), PYTHONIOENCODING="cp1252")
+    result = subprocess.run([sys.executable, str(MAIN), "--install-background"], env=env,
+                            capture_output=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    assert "Удаление фона установлено" in result.stdout.decode("utf-8")
+
+
 def test_command_line_install_fails_on_a_corrupted_file(tmp_path):
     manifest = fake_component.manifest(tmp_path / "source")
     data = json.loads(manifest.read_text(encoding="utf-8"))

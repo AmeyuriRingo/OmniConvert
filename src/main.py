@@ -8,6 +8,9 @@ if sys.stdout is None or sys.stderr is None:  # собранная програ�
     sys.stdout = sys.stdout or log_file
     sys.stderr = sys.stderr or log_file
 
+for stream in (sys.stdout, sys.stderr):  # кодировка нерусской Windows не знает наших сообщений
+    stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 import threading
 
 from PySide6.QtWidgets import QApplication

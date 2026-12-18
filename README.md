@@ -31,7 +31,7 @@
 ## Разработка
 Всё, что программа умеет, описано в каталоге операций `src/core/catalog.py`. Новый формат добавляется там, окно и самопроверка подхватывают его сами.
 
-Для запуска из исходников требуется Python 3.10+:
+Для запуска из исходников требуется Python 3.12 или новее (проверено на 3.14):
 ```bash
 pip install -r requirements.txt
 python src/main.py
@@ -42,6 +42,8 @@ python src/main.py
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+Версии всех библиотек вместе с зависимостями закреплены в `requirements-lock.txt`, он подключается сам. После обновления библиотек исправьте в нём версии (тест покажет расхождения) и запустите `python scripts/background_manifest.py`.
 
 Удаление фона работает с моделью `isnet-general-use` (IS-Net, Apache-2.0, 170 МБ) и библиотеками `rembg`, `onnxruntime`, `scipy`, `scikit-image`, `numba`. В сборку они не входят. Собранная программа скачивает их по кнопке в `%LOCALAPPDATA%\OmniConvert\background` или командой `OmniConvert.exe --install-background`. Список файлов с адресами и SHA-256 лежит в `src/core/background.json`. После изменения версий в `requirements.txt` его надо обновить: `python scripts/background_manifest.py` (тест напомнит). Для запуска из исходников и тестов модель кладёт в `models` скрипт `python scripts/fetch_model.py`.
 
