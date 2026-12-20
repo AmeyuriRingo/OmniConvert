@@ -26,7 +26,8 @@ def checkbox(text):
 
 
 class StatusBar(QWidget):
-    """Итог работы; во время работы кнопка «Отменить», после неё «Открыть папку»."""
+    """Итог работы; во время работы кнопка «Отменить», после неё «Открыть папку».
+    Меню кнопки «Быстрый вход» наполняет ui/quick_entry.py."""
 
     def __init__(self):
         super().__init__()
@@ -34,6 +35,7 @@ class StatusBar(QWidget):
         self.label.setStyleSheet(styles.STATUS_TEXT)
         self.cancel = button("Отменить", styles.CANCEL_BUTTON, 160, 34)
         self.open_folder = button("📂 Открыть папку", styles.OPEN_FOLDER_BUTTON, 160, 34)
+        self.quick = button("⚡ Быстрый вход", styles.CLEAR_BUTTON, 170, 34)
         self.cancel.hide()
         self.open_folder.hide()
         layout = QHBoxLayout(self)
@@ -41,6 +43,7 @@ class StatusBar(QWidget):
         layout.addWidget(self.label, stretch=1)
         layout.addWidget(self.cancel)
         layout.addWidget(self.open_folder)
+        layout.addWidget(self.quick)
 
 
 class ActionBar(QWidget):

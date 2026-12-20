@@ -21,6 +21,16 @@ DROP_ZONE_ACTIVE = """
     QLabel { color: #ffffff; font-size: 18px; font-weight: bold; background: transparent; }
 """
 
+MENU = f"""
+    QMenu {{ background-color: #2b2b2b; color: #ffffff; border: 1px solid #555555; padding: 4px; font-size: 14px; {FONT} }}
+    QMenu::item {{ padding: 8px 24px 8px 28px; border-radius: 4px; }}
+    QMenu::item:selected {{ background-color: #3e3e42; }}
+    QMenu::indicator {{ width: 16px; height: 16px; left: 6px; }}
+    QMenu::separator {{ height: 1px; background: #444444; margin: 4px 8px; }}
+"""
+WHEEL = "#2b2b2b"
+WHEEL_BORDER = "#555555"
+
 SIDEBAR = "background-color: #181818; border-right: 1px solid #2d2d2d;"
 LOGO = "font-size: 20px; font-weight: bold; color: #fff; padding-bottom: 20px; border: none;"
 CATEGORY_BUTTON = """

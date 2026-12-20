@@ -69,10 +69,18 @@ jobs:
           $p = Start-Process "$dir/OmniConvert.exe" -ArgumentList '--self-test', 'samples' -PassThru -Wait
           Get-Content samples/self-test/report.json
           if ($p.ExitCode -ne 0) { throw 'self-test of the installed program failed' }
+          # Удаление при открытой программе и включённом пункте меню Проводника
+          $app = Start-Process "$dir/OmniConvert.exe" -PassThru
+          Start-Sleep 15
+          if ($app.HasExited) { throw 'the program did not stay open' }
+          $keys = 'HKCU:\Software\Classes\*\shell\OmniConvert', 'HKCU:\Software\Classes\Directory\shell\OmniConvert'
+          foreach ($key in $keys) { [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($key.Substring(6) + '\command').Close() }
           $p = Start-Process "$dir/unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "uninstall exit $($p.ExitCode)" }
           for ($i = 0; $i -lt 30 -and (Test-Path "$dir/OmniConvert.exe"); $i++) { Start-Sleep 1 }  # деинсталлятор доделывает в фоне
           if (Test-Path "$dir/OmniConvert.exe") { throw 'uninstall left the program behind' }
+          if (-not $app.WaitForExit(1000)) { throw 'uninstall left the program running' }
+          foreach ($key in $keys) { if (Test-Path -LiteralPath $key) { throw "uninstall left $key" } }
       - uses: actions/upload-artifact@v4
         with:
           name: OmniConvert-Windows

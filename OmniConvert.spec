@@ -16,7 +16,8 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=collect_data_files('pypandoc')  # pandoc.exe
-          + [('src/core/background.json', 'core')],  # что скачивать для удаления фона
+          + [('src/core/background.json', 'core'),  # что скачивать для удаления фона
+             ('THIRD-PARTY-NOTICES.md', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

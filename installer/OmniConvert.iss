@@ -47,9 +47,20 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "{autoprograms}\OmniConvert"; Filename: "{app}\OmniConvert.exe"
 Name: "{autodesktop}\OmniConvert"; Filename: "{app}\OmniConvert.exe"; Tasks: desktopicon
 
+[Registry]
+; Пункт меню Проводника включает сама программа (src/core/shell.py), здесь он только удаляется
+Root: HKCU; Subkey: "Software\Classes\*\shell\OmniConvert"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\OmniConvert"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "{app}\OmniConvert.exe"; Description: "{cm:LaunchProgram,OmniConvert}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Программа может быть свёрнута в трей: пусть сохранит недописанное и освободит свои файлы
+Filename: "{app}\OmniConvert.exe"; Parameters: "--quit"; RunOnceId: "Quit"; Flags: waituntilterminated
 
 [UninstallDelete]
 ; Отдельно скачанное удаление фона (около 300 МБ) без программы не нужно
 Type: filesandordirs; Name: "{localappdata}\OmniConvert\background"
+Type: files; Name: "{localappdata}\OmniConvert\settings.json"
+Type: dirifempty; Name: "{localappdata}\OmniConvert"

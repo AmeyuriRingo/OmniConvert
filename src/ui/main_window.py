@@ -2,6 +2,7 @@ import os
 import subprocess
 from contextlib import contextmanager
 
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
 from core import background, catalog, shell
@@ -19,8 +20,13 @@ from ui.sidebar import Sidebar
 
 
 class MainWindow(QMainWindow):
+    finished = Signal(str)  # итог конвертации
+    hidden = Signal()       # окно закрыли, программа осталась в трее
+    closed = Signal()       # окно закрыли насовсем
+
     def __init__(self):
         super().__init__()
+        self.keep_running = lambda: False  # уходить ли в трей при закрытии, решает ui/quick_entry.py
         self.setWindowTitle("OmniConvert")
         self.resize(1000, 650)
         self.setStyleSheet(styles.WINDOW)
@@ -213,9 +219,21 @@ class MainWindow(QMainWindow):
         self.queue.cancel_all()
         self._update()
 
+    def bring_forward(self):
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def closeEvent(self, event):
+        if self.keep_running():
+            event.ignore()
+            self.hide()
+            self.hidden.emit()
+            return
         self.queue.cancel_all()  # дождётся их main(), окно закрывается сразу
         super().closeEvent(event)
+        self.closed.emit()
 
     # ------------------------------------------------------------ удаление фона
 
@@ -248,8 +266,23 @@ class MainWindow(QMainWindow):
         rows = [row for row in self.files.rows() if row.status is not Status.DONE]
         if self.queue.busy or not rows:
             return
-        self._totals = {}
-        self._converted = {}
+        self._convert(rows)
+
+    def convert_files(self, paths, target):
+        """Сразу конвертирует файлы, даже если уже идёт другая работа. Остальной список не трогает."""
+        self.add_files(paths)
+        rows = [row for row in map(self.files.row, dict.fromkeys(FileList.expand_folders(paths)))
+                if row and not row.is_busy and target in row.formats()]
+        with self._many_changes():
+            for row in rows:
+                row.combo_format.setCurrentText(target)
+        if rows:
+            self._convert(rows)
+
+    def _convert(self, rows):
+        if not self._rows_by_task:  # иначе итог будет общий с тем, что уже идёт
+            self._totals = {}
+            self._converted = {}
         self.status.label.setText("Конвертация начата. Пожалуйста, подождите...")
         optimize, remove_bg = self.actions.optimize.isChecked(), self.actions.remove_bg.isChecked()
         for row in rows:
@@ -274,9 +307,13 @@ class MainWindow(QMainWindow):
             self.status.label.setText("Архивация в ZIP...")
             job = Job(files[0], "zip", self.output_dir)
             self._run(Task(job, lambda job: make_zip(job, files)),
-                      lambda task: self.status.label.setText(f"{summary}. {self._zip_result(task)}"))
+                      lambda task: self._finish(f"{summary}. {self._zip_result(task)}"))
         else:
-            self.status.label.setText(summary)
+            self._finish(summary)
+
+    def _finish(self, summary):
+        self.status.label.setText(summary)
+        self.finished.emit(summary)
 
     def _summary(self):
         parts = [f"Готово: {self._totals.get(Status.DONE, 0)}"]

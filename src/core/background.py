@@ -17,6 +17,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from core import settings
+
 MANIFEST = Path(__file__).with_name("background.json")
 CHUNK = 1024 * 1024
 MARKER = "installed.json"
@@ -31,9 +33,7 @@ def megabytes(size):
 
 
 def data_dir():
-    base = os.environ.get("OMNICONVERT_DATA") or os.path.join(
-        os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "OmniConvert")
-    return Path(base) / "background"
+    return settings.folder() / "background"
 
 
 class Component:
