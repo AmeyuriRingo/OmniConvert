@@ -2,10 +2,11 @@
 
 Условие и порог взяты из DragShift (dragshift/trigger.py), Copyright (c) 2026 DragShift
 contributors, лицензия MIT, текст в THIRD-PARTY-NOTICES.md. Отличие: перетаскивание должно
-начаться в Проводнике или на рабочем столе, иначе меню всплывает в играх.
+начаться в Проводнике, в File Pilot или на рабочем столе, иначе меню всплывает в играх.
 
 Состояние кнопок опрашивается, а не перехватывается: для этого не нужны права, и зависшая
-программа не подвесит мышь всей системы.
+программа не подвесит мышь всей системы. Но пока активно окно программы, запущенной от имени
+администратора, Windows показывает нам все кнопки отпущенными, и меню не откроется.
 """
 import ctypes
 import math
@@ -21,8 +22,11 @@ LEAVE_DISTANCE = 320    # ушли так далеко от центра мен�
 NO_FILES_TICKS = 25     # столько шагов мышь движется над меню, а файлов нет: это не перетаскивание
 STILL = 6
 
-EXPLORER_WINDOWS = {"CabinetWClass", "ExploreWClass",  # окна с папками
-                    "Progman", "WorkerW"}              # рабочий стол
+FILE_MANAGERS = {  # программа: классы её окон с файлами
+    "explorer.exe": {"CabinetWClass", "ExploreWClass",  # окна с папками
+                     "Progman", "WorkerW"},             # рабочий стол
+    "fpilot.exe": {"File Pilot"},
+}
 
 
 @dataclass(frozen=True)
@@ -41,9 +45,9 @@ class Menu:
 
 
 class DragTrigger:
-    def __init__(self, starts_in_explorer: Callable[[], bool]):
+    def __init__(self, starts_in_file_manager: Callable[[], bool]):
         self.enabled = True
-        self._starts_in_explorer = starts_in_explorer  # спрашивается один раз, когда нажали кнопку
+        self._starts_in_file_manager = starts_in_file_manager  # спрашивается один раз, когда нажали кнопку
         self._pressed_at = None
         self._allowed = False
         self._fired = False       # на это нажатие Shift уже ответили
@@ -61,7 +65,7 @@ class DragTrigger:
             return None
         if self._pressed_at is None:
             self._pressed_at = now.position
-            self._allowed = self._starts_in_explorer()
+            self._allowed = self._starts_in_file_manager()
         if (self._allowed and now.shift and not self._fired
                 and math.dist(now.position, self._pressed_at) >= DRAG_THRESHOLD):
             self._fired = True
@@ -81,8 +85,8 @@ class DragTrigger:
         return not menu.has_files and self._ticks > NO_FILES_TICKS
 
 
-def is_explorer(window_class, process):
-    return window_class in EXPLORER_WINDOWS and process.lower() == "explorer.exe"
+def is_file_manager(window_class, process):
+    return window_class in FILE_MANAGERS.get(process.lower(), ())
 
 
 # ------------------------------------------------------------ Windows
@@ -134,7 +138,7 @@ def describe_window(window):
         _kernel32.CloseHandle(process)
 
 
-def cursor_is_over_explorer():
+def cursor_is_over_file_manager():
     point = wintypes.POINT()
     _user32.GetCursorPos(ctypes.byref(point))
-    return is_explorer(*describe_window(_user32.GetAncestor(_user32.WindowFromPoint(point), GA_ROOT)))
+    return is_file_manager(*describe_window(_user32.GetAncestor(_user32.WindowFromPoint(point), GA_ROOT)))

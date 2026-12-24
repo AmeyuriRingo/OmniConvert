@@ -12,7 +12,7 @@ class DragWatcher(QObject):
     def __init__(self, menu, parent=None):
         super().__init__(parent)
         self.menu = menu
-        self.trigger = drag.DragTrigger(drag.cursor_is_over_explorer)
+        self.trigger = drag.DragTrigger(drag.cursor_is_over_file_manager)
         self._timer = QTimer(self, interval=INTERVAL, timeout=self.tick)
         self._closing = QTimer(self, singleShot=True, interval=DROP_DELAY, timeout=menu.hide)
 

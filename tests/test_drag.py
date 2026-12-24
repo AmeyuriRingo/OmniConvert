@@ -117,20 +117,23 @@ def test_menu_without_files_waits_for_a_mouse_that_stands_still():
     ("Progman", "explorer.exe", True),
     ("WorkerW", "explorer.exe", True),
     ("Shell_TrayWnd", "explorer.exe", False),
+    ("File Pilot", "FPilot.exe", True),
+    ("File Pilot", "explorer.exe", False),
+    ("CabinetWClass", "FPilot.exe", False),
     ("WorkerW", "game.exe", False),
     ("UnrealWindow", "VALORANT-Win64-Shipping.exe", False),
     ("", "", False),
 ])
-def test_only_explorer_windows_and_the_desktop_count(window, process, expected):
-    assert drag.is_explorer(window, process) is expected
+def test_only_file_managers_and_the_desktop_count(window, process, expected):
+    assert drag.is_file_manager(window, process) is expected
 
 
 def test_real_desktop_window_is_recognised():
     shell_window = ctypes.windll.user32.GetShellWindow()
     if not shell_window:
         pytest.skip("на этом компьютере не запущен Проводник")
-    assert drag.is_explorer(*drag.describe_window(shell_window))
+    assert drag.is_file_manager(*drag.describe_window(shell_window))
 
 
-def test_missing_window_is_not_explorer():
-    assert not drag.is_explorer(*drag.describe_window(0))
+def test_missing_window_is_not_a_file_manager():
+    assert not drag.is_file_manager(*drag.describe_window(0))
