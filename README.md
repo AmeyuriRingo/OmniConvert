@@ -1,70 +1,94 @@
-# 🔄 OmniConvert
+# OmniConvert
 
-**Универсальный локальный конвертер для Windows 11.** 
-Позволяет без интернета и загрузки на сторонние сервисы конвертировать изображения, видео, аудио, документы и таблицы.
+[![Build](https://github.com/AmeyuriRingo/OmniConvert/actions/workflows/build.yml/badge.svg)](https://github.com/AmeyuriRingo/OmniConvert/actions/workflows/build.yml)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-## Особенности
-- **Никаких облаков**: всё работает локально на вашем ПК.
-- **Интуитивный интерфейс**: Fluent Design (в стиле Windows 11) с поддержкой Drag & Drop.
-- **Многопоточность**: интерфейс не зависает при тяжелой обработке видео. Одновременно идут не больше двух видео, картинки и документы их не ждут.
-- **Отмена**: кнопка «Отменить» останавливает работу, недописанных файлов не остаётся.
-- **Портативность**: внутри вшиты FFmpeg и Pandoc, права администратора не нужны. Есть установщик и переносимый ZIP.
-- **Удаление фона ставится отдельно**: нейросеть и библиотеки для неё весят 280 МБ, это больше всей остальной программы. Кнопка «Скачать удаление фона» показывает размер, скачивает файлы с PyPI и GitHub и проверяет каждый по SHA-256.
-- **Быстрый вход из Проводника**: круговое меню по Shift во время перетаскивания, пункт в меню правой кнопки, значок в трее.
-- **Безопасность файлов**: оригиналы и прошлые результаты не перезаписываются.
+[Русская версия](README.ru.md)
 
-## Поддерживаемые форматы
-- **Изображения**: `PNG` ↔ `JPG` ↔ `WEBP` ↔ `BMP` ↔ `GIF`, на вход также `JPEG` и `TIFF` (`TIF`)
-- **Видео**: `MP4`, `MKV`, `AVI`, `MOV`, `WEBM`
-- **Аудио**: `MP3`, `WAV`, `FLAC`, `AAC`, `OGG`
-- **Документы**: `PDF` → `DOCX` / `DOCX` ↔ `TXT` ↔ `MD` ↔ `HTML`, сжатие `PDF`
-- **Таблицы**: `CSV` ↔ `XLSX` (каждый лист книги сохраняется в отдельный `CSV`)
+A desktop file converter for Windows 11. It converts images, video, audio, documents and spreadsheets on your own computer: your files are never uploaded anywhere.
 
-## Использование
-1. Запустите `OmniConvert.exe`.
-2. Перетащите файлы или папки в зону наверху окна (или нажмите на неё для выбора через окно).
-3. В списке выберите нужный формат для каждого файла.
-4. Выберите папку для сохранения (по умолчанию сохраняется в ту же папку).
-5. Нажмите **"Конвертировать"** и следите за процентами!
+Python 3.14, PySide6 (Qt), FFmpeg, Pandoc, PyMuPDF, pytest, PyInstaller, Inno Setup, GitHub Actions. The interface is in Russian.
 
-### Быстрый вход
-Переключатели лежат под кнопкой «⚡ Быстрый вход» в окне и в меню значка в трее.
+![Main window with a finished batch of seven files](docs/images/window.png)
 
-- **Круговое меню по Shift.** Начните перетаскивать файлы в Проводнике или с рабочего стола, нажмите Shift и отпустите файлы на нужном формате: они сразу конвертируются. «Добавить в очередь» кладёт их в список окна, ничего не запуская. Отпустите в центре, если передумали. Предлагаются форматы, общие для всех файлов; папки можно только добавить в очередь. В других программах и играх меню не открывается. Включено по умолчанию.
-- **Пункт OmniConvert в меню Проводника** для файлов поддерживаемых форматов и папок. Выключен, пока вы его не включите. В Windows 11 он находится в «Показать дополнительные параметры» (Shift+F10). За раз можно открыть до 100 выделенных файлов, для большего числа подойдут «Отправить», папка или перетаскивание.
-- **Трей.** Пока круговое меню включено, закрытое окно уходит в трей и работа продолжается. Выйти: правая кнопка на значке → «Выйти». Если круговое меню выключить, закрытие окна завершает программу.
-- Программа всегда одна: повторный запуск передаёт файлы в открытое окно.
+## What it does
 
-Кнопка «В меню 'Отправить'» работает в собранной программе `OmniConvert.exe`. Ошибки пишутся в `OmniConvert_log.txt` в папке пользователя.
+- **Batch queue.** Drop files or whole folders, pick a format for each one, convert them all.
+- **Radial menu.** Hold Shift while dragging files in Explorer and drop them on a format.
+- **Explorer integration.** Context menu item, "Send to" shortcut, tray icon, single running instance.
+- **Safe with files.** Originals and earlier results are never overwritten. Cancelling leaves no half-written files.
+- **No admin rights.** Per-user installer or portable ZIP, with FFmpeg and Pandoc inside.
+- **Optional background removal.** A neural network (IS-Net) that runs locally. It is a separate 280 MB download, and every file is checked against a pinned SHA-256.
 
-## Разработка
-Всё, что программа умеет, описано в каталоге операций `src/core/catalog.py`. Новый формат добавляется там, окно и самопроверка подхватывают его сами.
+<img src="docs/images/wheel.png" width="280" alt="Radial menu offering formats for a PNG file">
 
-Для запуска из исходников требуется Python 3.12 или новее (проверено на 3.14):
-```bash
+| Type | Input | Output |
+|---|---|---|
+| Images | PNG, JPG, WEBP, BMP, GIF, TIFF | PNG, JPG, WEBP, BMP, GIF |
+| Video | MP4, MKV, AVI, MOV, WEBM | the same, plus GIF, MP3, WAV, OGG |
+| Audio | MP3, WAV, FLAC, AAC, OGG | the same |
+| Documents | DOCX, TXT, MD, HTML | the same |
+| PDF | PDF | DOCX, compressed PDF, several files merged into one |
+| Spreadsheets | CSV, XLSX | XLSX, CSV (one file per sheet) |
+
+## How it is tested
+
+The suite has 264 tests. They run on every code push to `main`, and conversions are tested for real: sample files go through the actual FFmpeg, Pandoc and Qt, not mocks.
+
+- **Every conversion the window offers is executed.** [`test_pairs.py`](tests/test_pairs.py) asks the interface which formats it offers for each sample file, converts to all of them and opens the results. A format without a sample file fails the suite.
+- **Data is checked, not just "a file appeared".** `007` stays `007` in spreadsheets, long numbers are not rounded, phone photos keep their rotation, animations keep their frames, and AVI quality is measured against the source: [`test_tables.py`](tests/test_tables.py), [`test_images.py`](tests/test_images.py), [`test_media.py`](tests/test_media.py).
+- **Interruptions.** Cancelling a running FFmpeg or Pandoc, or closing the window mid-conversion, must leave no partial files: [`test_cancel.py`](tests/test_cancel.py), [`test_window.py`](tests/test_window.py).
+- **Concurrency.** Simultaneous launches must end up in one window, a new launch must not wait forever for a hung one, and malformed messages must not stop the server: [`test_instance.py`](tests/test_instance.py).
+- **Downloads.** A corrupted file or an archive that tries to write outside its folder installs nothing: [`test_background.py`](tests/test_background.py).
+
+Passing tests on the source code do not prove that the packaged program works, so [CI](.github/workflows/build.yml) goes on after them:
+
+1. Builds the program and runs its built-in self-test, which performs every conversion again inside the packaged `.exe`.
+2. Downloads the real background removal component and repeats the self-test with it.
+3. Installs the program silently and self-tests the installed copy.
+4. Uninstalls it while it is running, then checks that the program and its Explorer registry keys are gone.
+
+A `v*` tag publishes the installer, the ZIP and their checksums as a release.
+
+Not covered by automated tests: dragging with a physical mouse. It was checked by hand.
+
+## Design
+
+- [`src/core/catalog.py`](src/core/catalog.py) is the single list of operations. A new format is added there, and the window, the radial menu, the Explorer item and the self-test pick it up.
+- `src/core` holds the logic, `src/ui` the Qt widgets.
+- Conversions run in background threads, with at most two heavy jobs at a time.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) (in Russian) records the bugs found at the start, the decisions made and the plans.
+
+## Run from source
+
+Windows and Python 3.12 or newer. Developed and tested on 3.14.
+
+```powershell
 pip install -r requirements.txt
 python src/main.py
 ```
 
-Тесты прогоняют каждую пару форматов, которую предлагает окно:
-```bash
+Tests (the model is about 170 MB):
+
+```powershell
 pip install -r requirements-dev.txt
+python scripts/fetch_model.py
 python -m pytest
 ```
 
-Версии всех библиотек вместе с зависимостями закреплены в `requirements-lock.txt`, он подключается сам. После обновления библиотек исправьте в нём версии (тест покажет расхождения) и запустите `python scripts/background_manifest.py`.
+Build, self-test and package. Packaging needs Inno Setup 6:
 
-Из кода [DragShift](https://github.com/llamaboi55/DragShift) (MIT) взята основа кругового меню, уведомление об авторских правах в `THIRD-PARTY-NOTICES.md`.
-
-Удаление фона работает с моделью `isnet-general-use` (IS-Net, Apache-2.0, 170 МБ) и библиотеками `rembg`, `onnxruntime`, `scipy`, `scikit-image`, `numba`. В сборку они не входят. Собранная программа скачивает их по кнопке в `%LOCALAPPDATA%\OmniConvert\background` или командой `OmniConvert.exe --install-background`. Список файлов с адресами и SHA-256 лежит в `src/core/background.json`. После изменения версий в `requirements.txt` его надо обновить: `python scripts/background_manifest.py` (тест напомнит). Для запуска из исходников и тестов модель кладёт в `models` скрипт `python scripts/fetch_model.py`.
-
-Сборка, проверка готовой программы и упаковка. Отчёт появится в `samples/self-test/report.json`, установщик, ZIP и `SHA256SUMS.txt` в папке `release`. Для упаковки нужен Inno Setup 6:
-```bash
+```powershell
 python -m PyInstaller OmniConvert.spec --noconfirm
 python tests/samples.py samples
 dist/OmniConvert/OmniConvert.exe --self-test samples
 python scripts/package.py 1.0.0
 ```
-Без компонента самопроверка отмечает удаление фона пропущенным. С ключом `--with-background` его отсутствие считается ошибкой.
 
-GitHub Actions (`.github/workflows/build.yml`) на каждый push в `main` прогоняет тесты, собирает программу, проверяет её самопроверкой с компонентом и без, ставит установщик в тихом режиме и удаляет его при запущенной программе, проверяя, что записей в реестре не осталось. Тег `v*` публикует релиз.
+The self-test report is written to `samples/self-test/report.json`.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). PyMuPDF, which does the PDF work, is available under the AGPL or a commercial license.
+
+The radial menu is based on [DragShift](https://github.com/llamaboi55/DragShift) (MIT). Bundled programs and libraries are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -7,6 +7,7 @@ from PyInstaller.utils.hooks import collect_data_files
 
 sys.path.insert(0, os.path.join(SPECPATH, 'scripts'))
 import background_manifest
+import licenses
 
 # Удаление фона скачивается отдельно (src/core/background.py): его библиотек в программе нет
 component = background_manifest.component_modules()
@@ -16,8 +17,8 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=collect_data_files('pypandoc')  # pandoc.exe
-          + [('src/core/background.json', 'core'),  # что скачивать для удаления фона
-             ('THIRD-PARTY-NOTICES.md', '.')],
+          + [('src/core/background.json', 'core')]  # что скачивать для удаления фона
+          + licenses.build_datas(),
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

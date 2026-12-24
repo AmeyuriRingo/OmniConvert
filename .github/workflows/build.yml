@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['docs/**', '**.md']  # минуты Windows в приватном репозитории считаются вдвойне
+    paths-ignore: ['docs/**', '**.md']  # правки документации программу не меняют
   workflow_dispatch:
 permissions:
   contents: read
